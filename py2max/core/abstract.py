@@ -148,6 +148,7 @@ class AbstractPatcher(ABC):
     _validate_connections: bool
     _on_invalid: str
     _validate_attrs: bool
+    _validate_connections_set: Optional[bool]
     _maxclass_methods: dict[str, Callable[..., Any]]
     _semantic_ids: bool
     _semantic_counters: dict[str, int]

@@ -4,8 +4,12 @@ This module provides helper functions for common Max/MSP operations
 such as pitch-to-frequency conversion and other musical calculations.
 """
 
+import json
 import re
-from typing import Any, Dict, List, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Tuple, Union
+
+from .exceptions import PatcherIOError
 
 
 def kwds_filter(kwds: Dict[str, Any], **elems: Any) -> Dict[str, Any]:
@@ -73,6 +77,8 @@ def object_name(box: Any) -> str:
     return tokens[0] if tokens else (maxclass or "")
 
 
+# Semitones from the C of the written octave. Cb and B# cross the octave
+# boundary: Cb4 is B3 (-1), B#3 is C4 (12).
 NOTE_TO_SEMITONE = {
     "C": 0,
     "C#": 1,
@@ -93,8 +99,8 @@ NOTE_TO_SEMITONE = {
     "A#": 10,
     "Bb": 10,
     "B": 11,
-    "Cb": 11,
-    "B#": 0,
+    "Cb": -1,
+    "B#": 12,
 }
 
 
@@ -150,3 +156,21 @@ def pitch2freq(pitch: str, A4: int = 440) -> float:
     midi_number = semitone + (octave + 1) * 12
     distance_from_A4 = midi_number - 69
     return float(A4) * 2 ** (distance_from_A4 / 12)
+
+
+def load_patch_json(payload: bytes, path: Union[str, Path]) -> Dict[str, Any]:
+    """Parse patcher JSON bytes, raising PatcherIOError if they are not a patch.
+
+    Non-strict: Max writes raw control characters inside strings.
+    """
+    try:
+        data = json.loads(payload.decode("utf-8"), strict=False)
+    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
+        raise PatcherIOError(
+            f"invalid patcher JSON: {e}", file_path=str(path), operation="read"
+        ) from e
+    if not isinstance(data, dict) or not isinstance(data.get("patcher"), dict):
+        raise PatcherIOError(
+            "no top-level 'patcher' object", file_path=str(path), operation="read"
+        )
+    return data

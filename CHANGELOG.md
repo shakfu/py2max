@@ -1,5 +1,49 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `MaxRefDB(path, read_only=True)` opens an existing file without creating or migrating the schema, and raises `DatabaseError` if it is not a current maxref database. The `db info`, `search`, `query` and `export` commands use it; they used to add 14 tables to any SQLite file passed to them.
+
+- `device_type="midi_transformation"` and `"midi_generator"`: the Live 12 MIDI Tools device tags `natt` and `nagg`. Such `.amxd` files were rejected as an unknown type. The `project.amxdtype` value follows the same rule as the other three types and matches Max's own templates. Written devices have not been opened in Live.
+
+### Security
+
+- `maxpat_to_python` (`py2max convert maxpat-to-python`) pasted rect values, attribute keys, patchline ids and the source filename into the generated script unquoted, so a crafted `.maxpat` produced a script that ran arbitrary code. Values are now emitted with `repr()`, non-identifier keys go through `setattr`/`**{...}`, and a non-numeric rect raises `ValueError`.
+
+### Fixed
+
+- A `save()` that raised during serialization left the target file truncated. The JSON is now built before the file is opened, still written in place for Max's reload.
+
+- `add_subpatcher(text, patcher=Patcher())` saved the box's patcher as `{"patcher": {...}}`, which Max rejects. The supplied patcher was never attached to its parent, and only a top-level patcher is wrapped. Once attached, it inherits `auto_layout`, `on_invalid` and `validate_attrs` unless they were passed explicitly, as `Patcher(parent=...)` already did. These settings now resolve through the parent when read, not at construction, so patchers nested inside the supplied one inherit too.
+
+- Loading and saving a patch blanked subpatcher `outlettype` (`["signal"]` became `[""]`). Port-count sync now resizes the existing list instead of replacing it.
+
+- `Box.help()`, `help_text()` and `get_info()` looked up `maxclass`, which is `newobj` for text objects, so `add_textbox("cycle~").help()` found nothing. They now use the object name, as the port methods already did.
+
+- `PY2MAX_DEBUG=true` (or any non-integer value) made `import py2max` raise `ValueError`. `0`, `false`, `no`, `off` and empty are false; anything else is true.
+
+- `.amxd` files from Max with a `meta` chunk before `ptch`, bare JSON with no `mx@c` block, or frozen dependencies after the JSON failed to load. The reader walks the chunk list and parses only the JSON value. Encrypted (`ciph`) devices raise `PatcherIOError`.
+
+- `from_file` rejected patches with raw control characters inside strings, which Max writes. Parsing is now non-strict. Invalid JSON, bad UTF-8 or a missing `patcher` object raise `PatcherIOError` instead of `JSONDecodeError`/`KeyError`.
+
+- Explicit zero values were replaced by defaults: `add_intparam(initial=0)` saved `[1]`, `add_floatparam(initial=0.0)` saved `[0.5]`, `add_umenu(depth=0)` saved 1, and `add_codebox(numoutlets=0)` computed ports from the code.
+
+- `outlettype` length now matches `numoutlets`. `add_bpatcher()` had 3 types for 1 outlet, and `encapsulate()` with no outgoing cords had 1 type for 0 outlets.
+
+- `pitch2freq("Cb4")` returned B4 and `"B#3"` returned C3; Cb and B# now cross the octave boundary.
+
+- `get_object_info()`, `Box.get_info()` and `MAXCLASS_DEFAULTS[name]` returned the cached dicts, so editing a result changed port counts and validation for the rest of the process. They now return copies.
+
+- `PY2MAX_MAX_REFPAGES` pointing at a directory with no `*-ref/` folders gave 0 known objects, so validation and lint did nothing. It now warns and falls back to the bundled data. Refpages are read as UTF-8 regardless of locale; on Windows (cp1252) 15 of them failed to decode and were dropped.
+
+- CLI: `py2max -vv info x` reset verbosity, because the `info --verbose` and `db search -v` flags shared the global `-v` destination.
+
+- `add_textbox("")` raised an unpacking `ValueError`; it now raises `InvalidObjectError`. `add_itable()` with no name saved the text `"itable None"`.
+
+- Lint, which runs on save, raised `AttributeError` for a loaded patch with no `rect` key. The off-canvas check is now skipped when there is no window size.
+
 ## [0.6.0]
 
 The default layout is now `"topdown"`: a vertical grid whose `optimize_layout()` sorts boxes into signal order and aligns ports.

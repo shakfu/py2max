@@ -112,9 +112,11 @@ class SerializationMixin(AbstractPatcher):
                 )
             else:
                 # In place, not temp file + os.replace: Max 9.2 stops reloading
-                # an open patch once its file is replaced.
+                # an open patch once its file is replaced. Serialize first, so a
+                # failure leaves the previous file intact rather than truncated.
+                payload = json.dumps(self.to_dict(), indent=4)
                 with open(resolved_path, "w", encoding="utf8") as f:
-                    json.dump(self.to_dict(), f, indent=4)
+                    f.write(payload)
 
             # A patch holding a [v8 js2max.v8.js] box needs that file beside
             # it, or it opens with a broken object. Only patchers that asked for

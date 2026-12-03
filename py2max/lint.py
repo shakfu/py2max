@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
-from .maxref import get_object_info
+from .maxref.parser import _object_data as get_object_info
 from .maxref import porttypes
 from .utils import object_name
 
@@ -118,10 +118,11 @@ def _lint_level(patcher: Any, findings: List[Finding], path: str) -> None:
                 )
             )
 
-    # off-canvas: object extends outside the patcher window
-    rect = patcher.rect
-    win_w, win_h = float(rect[2]), float(rect[3])
-    for b in boxes:
+    # off-canvas: object extends outside the patcher window. A loaded patch
+    # need not carry "rect"; then there is no window to check against.
+    rect = getattr(patcher, "rect", None)
+    win_w, win_h = (float(rect[2]), float(rect[3])) if rect else (0.0, 0.0)
+    for b in boxes if rect else []:
         r = b.patching_rect
         x, y, w, h = float(r[0]), float(r[1]), float(r[2]), float(r[3])
         if x < 0 or y < 0 or x + w > win_w or y + h > win_h:

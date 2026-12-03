@@ -37,27 +37,18 @@ INPUT_OBJECTS = set(
 CONTROL_OBJECTS = set(
     [
         "attrui",
-        "bendin",
         "button",
-        "ctlin",
         "dial",
         "flonum",
-        "key",
-        "keyup",
         "loadbang",
         "loadmess",
         "message",
         "metro",
-        "midiin",
-        "mousestate",
-        "notein",
         "number",
         "pcontrol",
-        "pgmin",
         "preset",
         "slider",
         "toggle",
-        "touchin",
         "umenu",
     ]
 )

@@ -250,6 +250,8 @@ def test_build_amxd_demo_device():
         ("audio_effect", b"aaaa"),
         ("instrument", b"iiii"),
         ("midi_effect", b"mmmm"),
+        ("midi_transformation", b"natt"),
+        ("midi_generator", b"nagg"),
     ],
 )
 def test_pack_emits_correct_device_tag(device_type, expected_tag):
@@ -307,6 +309,9 @@ def test_patcher_save_amxd_with_device_type(tmp_path, device_type):
         ("audio_effect", 0x61616161),
         ("instrument", 0x69696969),
         ("midi_effect", 0x6D6D6D6D),
+        # values Max writes in its own MIDI Tools templates
+        ("midi_transformation", 0x6E617474),
+        ("midi_generator", 0x6E616767),
     ],
 )
 def test_ensure_project_block_injects_correct_amxdtype(device_type, expected_amxdtype):
@@ -336,3 +341,56 @@ def test_patcher_save_amxd_includes_project_block(tmp_path):
     assert proj["amxdtype"] == 0x69696969
     assert proj["contents"] == {"patchers": {}}
     assert proj["devpath"] == "."
+
+
+# Layouts Max writes that pack_amxd does not: a meta chunk before ptch, bare
+# JSON in ptch, and frozen dependencies after the JSON inside mx@c.
+_JSON = b'{"patcher": {"boxes": [], "lines": []}}'
+
+
+def _chunk_le(tag: bytes, payload: bytes) -> bytes:
+    return tag + struct.pack("<I", len(payload)) + payload
+
+
+def _head(tag: bytes = b"aaaa") -> bytes:
+    return b"ampf" + struct.pack("<I", 4) + tag
+
+
+def test_unpack_meta_chunk_before_ptch():
+    packed = pack_amxd(_JSON)
+    data = _head() + _chunk_le(b"meta", b"\x00" * 4) + packed[12:]
+    payload, device_type = unpack_amxd(data)
+    assert payload == _JSON
+    assert device_type == "audio_effect"
+
+
+def test_unpack_bare_json_ptch():
+    data = (
+        _head(b"iiii")
+        + _chunk_le(b"meta", b"\x07\x00\x00\x00")
+        + _chunk_le(b"ptch", b"\n" + _JSON + b"\n\x00")
+    )
+    payload, device_type = unpack_amxd(data)
+    assert json.loads(payload) == json.loads(_JSON)
+    assert device_type == "instrument"
+
+
+def test_unpack_frozen_device_ignores_trailing_files():
+    frozen = _JSON + b"\x00" + b"\xff\xfe binary dependency"
+    mxac = b"mx@c" + struct.pack(">III", 16, 0, 16 + len(frozen)) + frozen
+    data = _head() + _chunk_le(b"ptch", mxac)
+    payload, _ = unpack_amxd(data)
+    assert payload == _JSON
+
+
+def test_unpack_rejects_encrypted_device():
+    data = _head() + _chunk_le(b"ciph", b"\x00" * 8) + _chunk_le(b"ptch", b"\x01" * 8)
+    with pytest.raises(PatcherIOError, match="encrypted"):
+        unpack_amxd(data)
+
+
+def test_read_amxd_invalid_json_raises_patcher_io_error(tmp_path):
+    path = tmp_path / "bad.amxd"
+    path.write_bytes(pack_amxd(b'{"patcher": {"boxes": [}'))
+    with pytest.raises(PatcherIOError):
+        read_amxd(path)

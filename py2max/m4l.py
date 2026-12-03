@@ -4,14 +4,17 @@ The on-disk layout was reverse-engineered by comparing two valid Max-exported
 devices (``outputs/mydevice.amxd`` and ``outputs/mydevice2.amxd``) byte-by-byte.
 
 A ``.amxd`` file is a 36-byte header followed by NUL-terminated UTF-8 patcher
-JSON, followed by an IFF-style dependency-list trailer.
+JSON, followed by an IFF-style dependency-list trailer. This is the layout
+written below. Max also writes a ``meta`` chunk before ``ptch``, bare JSON with
+no ``mx@c`` block, and frozen dependencies after the JSON; the reader accepts all
+three.
 
 Header (offsets 0-35)::
 
     offset  size  endian  value                           meaning
     0       4     -       "ampf"                          magic
     4       4     LE u32  4                               format version
-    8       4     -       "aaaa"/"iiii"/"mmmm"            M4L device type
+    8       4     -       "aaaa"/"iiii"/"mmmm"/"natt"/"nagg" M4L device type
     12      4     -       "ptch"                          top-level chunk id
     16      4     LE u32  file_size - 20                  ptch payload size
     20      4     -       "mx@c"                          sub-block id
@@ -59,6 +62,7 @@ from typing import (
 
 from .core.common import Rect
 from .exceptions import PatcherIOError
+from .utils import load_patch_json
 
 if TYPE_CHECKING:
     from .core import Box, Patcher
@@ -111,6 +115,9 @@ DEVICE_TYPES: dict[str, bytes] = {
     "audio_effect": b"aaaa",
     "instrument": b"iiii",
     "midi_effect": b"mmmm",
+    # Live 12 MIDI Tools
+    "midi_transformation": b"natt",
+    "midi_generator": b"nagg",
 }
 _TAG_TO_DEVICE_TYPE: dict[bytes, str] = {v: k for k, v in DEVICE_TYPES.items()}
 
@@ -220,7 +227,8 @@ def pack_amxd(
     Args:
         patcher_json: The patcher JSON, as a str or pre-encoded UTF-8 bytes.
         device_type: M4L device type. One of "audio_effect" (default),
-            "instrument", or "midi_effect".
+            "instrument", "midi_effect", "midi_transformation" or
+            "midi_generator".
         patcher_filename: Filename to embed in the trailer's ``fnam`` chunk.
             Max uses this to resolve the patcher within the surrounding
             project. Defaults to ``"patcher.maxpat"``.
@@ -282,7 +290,8 @@ def unpack_amxd(data: bytes) -> Tuple[bytes, str]:
     Returns:
         A ``(payload, device_type)`` tuple where ``payload`` is the raw JSON
         bytes (no trailing NUL) and ``device_type`` is one of "audio_effect",
-        "instrument", or "midi_effect".
+        "instrument", "midi_effect", "midi_transformation" or
+        "midi_generator".
 
     Raises:
         PatcherIOError: on an invalid header or unrecognized device tag.
@@ -315,35 +324,65 @@ def unpack_amxd(data: bytes) -> Tuple[bytes, str]:
             operation="read",
         )
 
-    if data[12:16] != _PTCH_TAG:
-        raise PatcherIOError(
-            f"missing ptch tag at offset 12 (got {data[12:16]!r})",
-            operation="read",
-        )
+    # From offset 12 the file is a chunk list: FOURCC + LE u32 payload size.
+    # Max may put a "meta" chunk before "ptch", and "ciph" marks an encrypted device.
+    off = 12
+    while off + 8 <= len(data):
+        chunk = data[off : off + 4]
+        size = struct.unpack("<I", data[off + 4 : off + 8])[0]
+        if chunk == b"ciph":
+            raise PatcherIOError(
+                "encrypted amxd device is not supported", operation="read"
+            )
+        if chunk == _PTCH_TAG:
+            if off + 8 + size > len(data):
+                raise PatcherIOError(
+                    f"ptch chunk runs past end of file ({off + 8 + size} > {len(data)})",
+                    operation="read",
+                )
+            return _ptch_json(data[off + 8 : off + 8 + size]), device_type
+        off += 8 + size
+    raise PatcherIOError("no ptch chunk found", operation="read")
 
-    if data[20:24] != _MXAC_TAG:
-        raise PatcherIOError(
-            f"missing mx@c tag at offset 20 (got {data[20:24]!r})",
-            operation="read",
-        )
 
-    mxac_content_size = struct.unpack(">I", data[32:36])[0]
-    if mxac_content_size < _MXAC_PREAMBLE + 1:
-        raise PatcherIOError(
-            f"mx@c content size too small ({mxac_content_size})",
-            operation="read",
-        )
-    json_block_len = mxac_content_size - _MXAC_PREAMBLE
-    json_end_excl_nul = _HEADER_SIZE + json_block_len - 1
-    if json_end_excl_nul > len(data):
-        raise PatcherIOError(
-            f"declared JSON length runs past end of file "
-            f"({json_end_excl_nul} > {len(data)})",
-            operation="read",
-        )
+def _ptch_json(payload: bytes) -> bytes:
+    """Return the patcher JSON (no trailing NUL) from a ptch chunk payload.
 
-    json_bytes = data[_HEADER_SIZE:json_end_excl_nul]
-    return json_bytes, device_type
+    The payload is either an "mx@c" block (JSON at offset 16, possibly followed by
+    frozen dependency files) or bare JSON.
+    """
+    if payload[:4] == _MXAC_TAG:
+        mxac_content_size = struct.unpack(">I", payload[12:16])[0]
+        if mxac_content_size < _MXAC_PREAMBLE + 1:
+            raise PatcherIOError(
+                f"mx@c content size too small ({mxac_content_size})",
+                operation="read",
+            )
+        if mxac_content_size > len(payload):
+            raise PatcherIOError(
+                f"declared JSON length runs past end of file "
+                f"({mxac_content_size} > {len(payload)})",
+                operation="read",
+            )
+        blob = payload[_MXAC_PREAMBLE:mxac_content_size]
+    elif payload.lstrip()[:1] == b"{":
+        blob = payload
+    else:
+        raise PatcherIOError(
+            f"ptch payload holds neither an mx@c block nor JSON "
+            f"(starts {payload[:4]!r})",
+            operation="read",
+        )
+    # Find where the JSON value ends; frozen devices append other files after it.
+    text = blob.decode("utf-8", errors="replace")
+    start = len(text) - len(text.lstrip())
+    try:
+        _, end = json.JSONDecoder(strict=False).raw_decode(text, start)
+    except ValueError as e:
+        raise PatcherIOError(f"invalid JSON in amxd: {e}", operation="read") from e
+    end_bytes = len(text[:end].encode("utf-8"))
+    nul = blob.find(b"\x00", end_bytes)
+    return blob[:nul] if nul != -1 else blob[:end_bytes]
 
 
 def read_amxd(path: Union[str, Path]) -> Tuple[Dict[str, Any], str]:
@@ -361,7 +400,7 @@ def read_amxd(path: Union[str, Path]) -> Tuple[Dict[str, Any], str]:
         ) from e
 
     payload, device_type = unpack_amxd(data)
-    return json.loads(payload), device_type
+    return load_patch_json(payload, path), device_type
 
 
 def write_amxd(
@@ -378,7 +417,8 @@ def write_amxd(
         path: Output path.
         patcher_dict: Patcher dict (the same shape as a .maxpat JSON).
         device_type: M4L device type. One of "audio_effect" (default),
-            "instrument", or "midi_effect".
+            "instrument", "midi_effect", "midi_transformation" or
+            "midi_generator".
         patcher_filename: Filename to embed in the ``fnam`` trailer chunk.
             Defaults to the output path's stem with a ``.maxpat`` extension.
         mtime: Modification time in Max's seconds-since-1904 epoch.

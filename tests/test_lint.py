@@ -309,3 +309,27 @@ def test_rnbo_patcher_is_not_checked_against_max_objects():
     assert not [f for f in p.lint() if f.severity == "error"]
     inner = [f for f in p.lint() if (f.obj_id or "").startswith(f"{rnbo.id}/")]
     assert not inner
+
+
+def test_lint_patch_without_rect(tmp_path):
+    """A loaded patch need not carry "rect"; lint and save must not crash."""
+    p = Patcher.from_dict(
+        {
+            "boxes": [
+                {
+                    "box": {
+                        "id": "obj-1",
+                        "maxclass": "newobj",
+                        "text": "print",
+                        "numinlets": 1,
+                        "numoutlets": 0,
+                        "patching_rect": [-500.0, 10.0, 40.0, 22.0],
+                    }
+                }
+            ],
+            "lines": [],
+        }
+    )
+    assert not hasattr(p, "rect")
+    assert not [f for f in lint(p) if f.code == "W-OFFCANVAS"]
+    p.save_as(tmp_path / "norect.maxpat")  # save lints too

@@ -178,7 +178,11 @@ class Box(AbstractBox):
             self.numinlets = n_in
         if n_out:
             self.numoutlets = n_out
-            self._kwds["outlettype"] = [""] * n_out
+            # Resize rather than blank: a loaded box carries real types
+            # (e.g. "signal") in __dict__, which _kwds would override on save.
+            old = self._kwds.get("outlettype", self.__dict__.get("outlettype"))
+            old = list(old) if isinstance(old, (list, tuple)) else []
+            self._kwds["outlettype"] = (old + [""] * n_out)[:n_out]
 
     def to_dict(self) -> Dict[str, Any]:
         """create dict from object with extra kwds included"""
@@ -284,7 +288,7 @@ class Box(AbstractBox):
         """
         from py2max import maxref
 
-        return maxref.get_object_help(self.maxclass)
+        return maxref.get_object_help(self._get_object_name())
 
     def help(self) -> None:
         """Print formatted help documentation for this Max object."""
@@ -298,7 +302,7 @@ class Box(AbstractBox):
         """
         from py2max import maxref
 
-        return maxref.get_object_info(self.maxclass)
+        return maxref.get_object_info(self._get_object_name())
 
     def get_inlet_count(self) -> Optional[int]:
         """Get the number of inlets for this object from maxref data.

@@ -195,7 +195,7 @@ def cmd_info(args: argparse.Namespace) -> int:
     labels = _unique_object_labels(boxes)
     print("Objects: " + (", ".join(labels) if labels else "(none)"))
 
-    if args.verbose:
+    if args.list_objects:
         for box in boxes:
             identifier = getattr(box, "id", "(unknown)")
             obj_label = getattr(box, "text", None) or getattr(box, "maxclass", "newobj")
@@ -423,7 +423,7 @@ def cmd_db_info(args: argparse.Namespace) -> int:
         print(f"Database not found: {db_path}", file=sys.stderr)
         return 1
 
-    db = MaxRefDB(db_path, auto_populate=False)
+    db = MaxRefDB(db_path, auto_populate=False, read_only=True)
 
     print(f"Database: {db_path}")
     print(f"Total objects: {db.count}")
@@ -455,7 +455,7 @@ def cmd_db_search(args: argparse.Namespace) -> int:
         print(f"Database not found: {db_path}", file=sys.stderr)
         return 1
 
-    db = MaxRefDB(db_path, auto_populate=False)
+    db = MaxRefDB(db_path, auto_populate=False, read_only=True)
 
     if args.category:
         results = db.by_category(args.category)
@@ -470,7 +470,7 @@ def cmd_db_search(args: argparse.Namespace) -> int:
         return 0
 
     for name in results:
-        if args.verbose:
+        if args.show_digest:
             obj = db[name]
             digest = obj.get("digest", "")
             print(f"  {name}: {digest}")
@@ -489,7 +489,7 @@ def cmd_db_query(args: argparse.Namespace) -> int:
         print(f"Database not found: {db_path}", file=sys.stderr)
         return 1
 
-    db = MaxRefDB(db_path, auto_populate=False)
+    db = MaxRefDB(db_path, auto_populate=False, read_only=True)
 
     if args.name not in db:
         print(f"Object not found: {args.name}", file=sys.stderr)
@@ -543,7 +543,7 @@ def cmd_db_export(args: argparse.Namespace) -> int:
         print("Use --force to overwrite", file=sys.stderr)
         return 1
 
-    db = MaxRefDB(db_path, auto_populate=False)
+    db = MaxRefDB(db_path, auto_populate=False, read_only=True)
     db.export(output_path)
     print(f"Exported {db.count} objects to {output_path}")
     return 0
@@ -783,7 +783,11 @@ def build_parser() -> argparse.ArgumentParser:
     info_parser = subparsers.add_parser("info", help="Summarize an existing patcher")
     info_parser.add_argument("path", help="Target .maxpat path")
     info_parser.add_argument(
-        "--verbose", action="store_true", help="List every object in the patch"
+        "--verbose",
+        action="store_true",
+        # own dest: "verbose" would overwrite the global -v count
+        dest="list_objects",
+        help="List every object in the patch",
     )
     info_parser.set_defaults(func=cmd_info)
 
@@ -986,7 +990,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--fields", help="Comma-separated fields to search (name,digest,description)"
     )
     db_search.add_argument(
-        "-v", "--verbose", action="store_true", help="Show object digests"
+        "-v",
+        "--verbose",
+        action="store_true",
+        dest="show_digest",
+        help="Show object digests",
     )
     db_search.set_defaults(func=cmd_db)
 

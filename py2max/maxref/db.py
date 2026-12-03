@@ -84,7 +84,10 @@ class MaxRefDB:
         return MaxRefDB.get_cache_dir() / "maxref.db"
 
     def __init__(
-        self, db_path: Optional[Union[Path, str]] = None, auto_populate: bool = True
+        self,
+        db_path: Optional[Union[Path, str]] = None,
+        auto_populate: bool = True,
+        read_only: bool = False,
     ):
         """Initialize database connection
 
@@ -94,6 +97,9 @@ class MaxRefDB:
                     Use ":memory:" for in-memory database.
             auto_populate: If True and database is empty, automatically populate
                           with all Max objects (only applies to file-based databases).
+            read_only: Open an existing file without creating or migrating the
+                schema. Raises DatabaseError if it is not a current py2max
+                maxref database.
         """
         if db_path is None:
             self.db_path: Union[Path, str] = self.get_default_db_path()
@@ -110,6 +116,13 @@ class MaxRefDB:
         if self.db_path == ":memory:":
             self._conn = sqlite3.connect(":memory:")
             self._conn.row_factory = sqlite3.Row
+
+        self._read_only = read_only
+        if read_only:
+            if self.db_path == ":memory:":
+                raise ValueError("read_only needs a database file, not ':memory:'")
+            self._check_schema()
+            return
 
         self._init_schema()
         self._migrate()
@@ -195,7 +208,11 @@ class MaxRefDB:
                 raise
         else:
             # Use new connection for file-based databases
-            conn = sqlite3.connect(self.db_path)
+            if self._read_only:
+                uri = Path(self.db_path).resolve().as_uri() + "?mode=ro"
+                conn = sqlite3.connect(uri, uri=True)
+            else:
+                conn = sqlite3.connect(self.db_path)
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
             try:
@@ -408,6 +425,28 @@ class MaxRefDB:
             )
             cursor.execute(
                 "CREATE INDEX IF NOT EXISTS idx_attributes_object ON attributes(object_id)"
+            )
+
+    def _check_schema(self) -> None:
+        """Raise DatabaseError unless the file holds a current maxref schema."""
+        try:
+            with self._get_cursor() as cursor:
+                version = cursor.execute("PRAGMA user_version").fetchone()[0]
+                has_objects = cursor.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='objects'"
+                ).fetchone()
+        except sqlite3.Error as e:
+            raise DatabaseError(
+                f"cannot read database: {e}",
+                db_path=str(self.db_path),
+                operation="open",
+            ) from e
+        if not has_objects or version != self.SCHEMA_VERSION:
+            raise DatabaseError(
+                f"not a py2max maxref database at schema v{self.SCHEMA_VERSION} "
+                f"(user_version={version}); open it read-write to migrate",
+                db_path=str(self.db_path),
+                operation="open",
             )
 
     def _migrate(self) -> None:

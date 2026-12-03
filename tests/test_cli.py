@@ -414,3 +414,35 @@ def test_cli_db_export_import(tmp_path: Path):
     db2 = MaxRefDB(db_path2, auto_populate=False)
     assert db2.count == 2
     assert "cycle~" in db2
+
+
+def test_subcommand_verbose_does_not_reset_global_verbosity():
+    parser = cli.build_parser()
+    args = parser.parse_args(["-vv", "info", "x.maxpat"])
+    assert args.verbose == 2 and args.list_objects is False
+    args = parser.parse_args(["info", "x.maxpat", "--verbose"])
+    assert args.verbose == 0 and args.list_objects is True
+    args = parser.parse_args(["-v", "db", "search", "d.db", "q", "-v"])
+    assert args.verbose == 1 and args.show_digest is True
+
+
+def test_db_info_does_not_modify_foreign_database(tmp_path, capsys):
+    import sqlite3
+
+    path = tmp_path / "other.sqlite"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE t (x)")
+    conn.commit()
+    conn.close()
+    before = path.read_bytes()
+
+    assert run_cli(["db", "info", str(path)]) != 0
+    assert "not a py2max maxref database" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
+def test_db_info_reads_py2max_database(tmp_path, capsys):
+    path = tmp_path / "m.db"
+    assert run_cli(["db", "create", str(path), "--empty"]) == 0
+    assert run_cli(["db", "info", str(path)]) == 0
+    assert "Total objects: 0" in capsys.readouterr().out

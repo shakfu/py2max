@@ -2,6 +2,8 @@ import json
 import runpy
 from pathlib import Path
 
+import pytest
+
 from py2max import cli
 from py2max.export.converters import maxpat_to_python, maxref_to_sqlite
 from py2max import Patcher
@@ -164,3 +166,82 @@ def test_maxpat_to_python_with_subpatcher(tmp_path: Path):
 
     assert output_maxpat.exists()
     assert _canonical(output_maxpat) == _canonical(source)
+
+
+def _convert(tmp_path: Path, patch: dict, name: str = "evil.maxpat") -> str:
+    src = tmp_path / name
+    src.write_text(json.dumps(patch), encoding="utf8")
+    return maxpat_to_python(src, tmp_path / "out.py").read_text(encoding="utf8")
+
+
+def test_converter_rejects_non_numeric_rect(tmp_path):
+    """A string in a rect used to be pasted into the script unquoted."""
+    patch = {
+        "patcher": {
+            "boxes": [
+                {
+                    "box": {
+                        "id": "obj-1",
+                        "maxclass": "newobj",
+                        "text": "print",
+                        "patching_rect": ["__import__('os').abort() or 1", 0, 10, 10],
+                    }
+                }
+            ],
+            "lines": [],
+        }
+    }
+    with pytest.raises(ValueError, match="Non-numeric rect"):
+        _convert(tmp_path, patch)
+
+
+def test_converter_quotes_ids_keys_and_filename(tmp_path):
+    """Hostile ids, attribute keys and filenames stay data in the generated script."""
+    payload = "x'); __import__('os').abort(); ('"
+    patch = {
+        "patcher": {
+            "boxes": [
+                {
+                    "box": {
+                        "id": payload,
+                        "maxclass": "newobj",
+                        "text": "print",
+                        "numinlets": 1,
+                        "numoutlets": 0,
+                        "patching_rect": [10, 10, 40, 22],
+                        "a-b; __import__('os').abort()": 1,
+                    }
+                },
+                {
+                    "box": {
+                        "id": "obj-2",
+                        "maxclass": "message",
+                        "text": "1",
+                        "numinlets": 2,
+                        "numoutlets": 1,
+                        "outlettype": [""],
+                        "patching_rect": [10, 40, 40, 22],
+                    }
+                },
+            ],
+            "lines": [
+                {
+                    "patchline": {
+                        "source": ["obj-2", 0],
+                        "destination": [payload, 0],
+                        "x; __import__('os').abort()": 1,
+                    }
+                }
+            ],
+            "evil key = __import__('os').abort()": 1,
+        }
+    }
+    script = _convert(
+        tmp_path, patch, name='q"""; __import__("os").abort(); """.maxpat'
+    )
+    compile(script, "out.py", "exec")  # still valid Python
+    ns = runpy.run_path(str(tmp_path / "out.py"))
+    with pytest.warns(UserWarning, match="Unknown attribute"):
+        p = ns["build"](str(tmp_path / "rebuilt.maxpat"))
+    assert p.find_by_id(payload) is not None
+    assert len(p._lines) == 1

@@ -20,7 +20,7 @@ import re
 from typing import Callable, FrozenSet, List, Optional, Tuple
 
 from .aliases import ALIASES
-from .parser import get_object_info
+from .parser import _object_data as get_object_info
 
 _Counts = Tuple[Optional[int], Optional[int]]
 

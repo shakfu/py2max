@@ -1,7 +1,7 @@
 """py2max: a pure python library to generate .maxpat patcher files.
 
 GENERATED FILE -- DO NOT EDIT BY HAND.
-py2max 0.6.0, generated from b3fd577 (working tree modified)
+py2max 0.6.0, generated from f0e2987 (working tree modified)
 Regenerate with: python scripts/build_single_file.py
 
 This is the single-file edition: the package's core object model, layout
@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import copy
 import datetime
 import gzip
 import heapq
@@ -430,9 +431,11 @@ class MaxRefError(Py2MaxError, IOError):
 # ----------------------------------------------------------------------------
 # env helpers
 
+_FALSE_VALUES = {"", "0", "false", "no", "off"}
+
 
 def getenv(key: str, default: bool = False) -> bool:
-    """Convert '0','1' env values to bool {True, False}.
+    """Parse a boolean env value: '0', 'false', 'no', 'off' or empty are False.
 
     Args:
         key: Environment variable name.
@@ -441,7 +444,10 @@ def getenv(key: str, default: bool = False) -> bool:
     Returns:
         Boolean value parsed from environment variable.
     """
-    return bool(int(os.getenv(key, str(int(default)))))
+    value = os.getenv(key)
+    if value is None:
+        return default
+    return value.strip().lower() not in _FALSE_VALUES
 
 
 def getenv_str(key: str, default: Optional[str] = None) -> Optional[str]:
@@ -857,6 +863,8 @@ def object_name(box: Any) -> str:
     return tokens[0] if tokens else (maxclass or "")
 
 
+# Semitones from the C of the written octave. Cb and B# cross the octave
+# boundary: Cb4 is B3 (-1), B#3 is C4 (12).
 NOTE_TO_SEMITONE = {
     "C": 0,
     "C#": 1,
@@ -877,8 +885,8 @@ NOTE_TO_SEMITONE = {
     "A#": 10,
     "Bb": 10,
     "B": 11,
-    "Cb": 11,
-    "B#": 0,
+    "Cb": -1,
+    "B#": 12,
 }
 
 
@@ -934,6 +942,24 @@ def pitch2freq(pitch: str, A4: int = 440) -> float:
     midi_number = semitone + (octave + 1) * 12
     distance_from_A4 = midi_number - 69
     return float(A4) * 2 ** (distance_from_A4 / 12)
+
+
+def load_patch_json(payload: bytes, path: Union[str, Path]) -> Dict[str, Any]:
+    """Parse patcher JSON bytes, raising PatcherIOError if they are not a patch.
+
+    Non-strict: Max writes raw control characters inside strings.
+    """
+    try:
+        data = json.loads(payload.decode("utf-8"), strict=False)
+    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
+        raise PatcherIOError(
+            f"invalid patcher JSON: {e}", file_path=str(path), operation="read"
+        ) from e
+    if not isinstance(data, dict) or not isinstance(data.get("patcher"), dict):
+        raise PatcherIOError(
+            "no top-level 'patcher' object", file_path=str(path), operation="read"
+        )
+    return data
 
 
 # --------------------------------------------------------------------------
@@ -3061,6 +3087,7 @@ class AbstractPatcher(ABC):
     _validate_connections: bool
     _on_invalid: str
     _validate_attrs: bool
+    _validate_connections_set: Optional[bool]
     _maxclass_methods: dict[str, Callable[..., Any]]
     _semantic_ids: bool
     _semantic_counters: dict[str, int]
@@ -3486,27 +3513,18 @@ INPUT_OBJECTS = set(
 CONTROL_OBJECTS = set(
     [
         "attrui",
-        "bendin",
         "button",
-        "ctlin",
         "dial",
         "flonum",
-        "key",
-        "keyup",
         "loadbang",
         "loadmess",
         "message",
         "metro",
-        "midiin",
-        "mousestate",
-        "notein",
         "number",
         "pcontrol",
-        "pgmin",
         "preset",
         "slider",
         "toggle",
-        "touchin",
         "umenu",
     ]
 )
@@ -4492,6 +4510,11 @@ def get_object_info(name: str) -> Optional[Dict[str, Any]]:
     }
 
 
+# The shim builds a fresh dict per call, so the package's uncopied internal
+# lookup needs no separate implementation here.
+_object_data = get_object_info
+
+
 def get_available_objects() -> List[str]:
     """Every Max object the embedded table knows about."""
     return sorted(_maxref_table())
@@ -4537,7 +4560,7 @@ def get_legacy_defaults(name: str) -> Dict[str, Any]:
     This function extracts basic information needed for backwards compatibility
     with the old MAXCLASS_DEFAULTS structure.
     """
-    data = get_object_info(name)
+    data = _object_data(name)
     if not data:
         return {}
 
@@ -4656,7 +4679,7 @@ def get_inlet_count(maxclass: str) -> Optional[int]:
     Returns:
         Number of inlets or None if unknown
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "inlets" in info:
         return len(info["inlets"])
     return None
@@ -4671,7 +4694,7 @@ def get_outlet_count(maxclass: str) -> Optional[int]:
     Returns:
         Number of outlets or None if unknown
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "outlets" in info:
         return len(info["outlets"])
     return None
@@ -4686,7 +4709,7 @@ def get_inlet_types(maxclass: str) -> List[str]:
     Returns:
         List of inlet type strings
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "inlets" in info:
         return [inlet.get("type", "") for inlet in info["inlets"]]
     return []
@@ -4701,7 +4724,7 @@ def get_outlet_types(maxclass: str) -> List[str]:
     Returns:
         List of outlet type strings
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "outlets" in info:
         return [outlet.get("type", "") for outlet in info["outlets"]]
     return []
@@ -4726,13 +4749,14 @@ class MaxClassDefaults:
     def __contains__(self, key: str) -> bool:
         """True if the object has curated defaults or a known .maxref.xml entry."""
 
-        return key in LEGACY_DEFAULTS or get_object_info(key) is not None
+        return key in LEGACY_DEFAULTS or _object_data(key) is not None
 
     def __getitem__(self, key: str) -> Dict[str, Any]:
         """Get defaults: curated override first, then dynamic maxref discovery."""
 
         if key in LEGACY_DEFAULTS:
-            return LEGACY_DEFAULTS[key]
+            # a copy: callers must not be able to edit the curated table
+            return copy.deepcopy(LEGACY_DEFAULTS[key])
 
         # Fall back to defaults derived dynamically from .maxref.xml.
         derived_defaults = get_legacy_defaults(key)
@@ -5438,7 +5462,11 @@ class Box(AbstractBox):
             self.numinlets = n_in
         if n_out:
             self.numoutlets = n_out
-            self._kwds["outlettype"] = [""] * n_out
+            # Resize rather than blank: a loaded box carries real types
+            # (e.g. "signal") in __dict__, which _kwds would override on save.
+            old = self._kwds.get("outlettype", self.__dict__.get("outlettype"))
+            old = list(old) if isinstance(old, (list, tuple)) else []
+            self._kwds["outlettype"] = (old + [""] * n_out)[:n_out]
 
     def to_dict(self) -> Dict[str, Any]:
         """create dict from object with extra kwds included"""
@@ -5540,7 +5568,7 @@ class Box(AbstractBox):
             Formatted help string with object documentation from .maxref.xml files.
         """
 
-        return maxref.get_object_help(self.maxclass)
+        return maxref.get_object_help(self._get_object_name())
 
     def help(self) -> None:
         """Print formatted help documentation for this Max object."""
@@ -5553,7 +5581,7 @@ class Box(AbstractBox):
             Dictionary with complete object information or None if not found.
         """
 
-        return maxref.get_object_info(self.maxclass)
+        return maxref.get_object_info(self._get_object_name())
 
     def get_inlet_count(self) -> Optional[int]:
         """Get the number of inlets for this object from maxref data.
@@ -5770,9 +5798,11 @@ class SerializationMixin(AbstractPatcher):
                 )
             else:
                 # In place, not temp file + os.replace: Max 9.2 stops reloading
-                # an open patch once its file is replaced.
+                # an open patch once its file is replaced. Serialize first, so a
+                # failure leaves the previous file intact rather than truncated.
+                payload = json.dumps(self.to_dict(), indent=4)
                 with open(resolved_path, "w", encoding="utf8") as f:
-                    json.dump(self.to_dict(), f, indent=4)
+                    f.write(payload)
 
             # A patch holding a [v8 js2max.v8.js] box needs that file beside
             # it, or it opens with a broken object. Only patchers that asked for
@@ -5985,10 +6015,10 @@ def unknown_attrs(name: str, keys: Iterable[str]) -> List[str]:
     cannot be checked, so nothing is reported for it.
     """
 
-    info = maxref.get_object_info(name)
+    info = _object_data(name)
     if not info:
         return []
-    jbox = maxref.get_object_info("jbox") or {}
+    jbox = _object_data("jbox") or {}
     known = (
         UNIVERSAL_BOX_ATTRS
         | SAVED_BOX_ATTRS.get(name, frozenset())
@@ -6338,6 +6368,10 @@ class BoxFactoryMixin(AbstractPatcher):
             >>> gain = p.add_textbox('gain~')
             >>> metro = p.add_textbox('metro 500')
         """
+        if not text.split():
+            raise InvalidObjectError(
+                "add_textbox needs object text, got an empty string"
+            )
         _maxclass, *tail = text.split()
 
         defaults = maxref.MAXCLASS_DEFAULTS.get(_maxclass)
@@ -6614,7 +6648,13 @@ class BoxFactoryMixin(AbstractPatcher):
                     hot=0,
                 )
 
-        n_out = kwds.pop("numoutlets", None) or _max_gen_io_index(code, "out")
+        # `is None`, not `or`: an explicit 0 ports is valid (see Box.__init__).
+        n_out = kwds.pop("numoutlets", None)
+        if n_out is None:
+            n_out = _max_gen_io_index(code, "out")
+        n_in = kwds.pop("numinlets", None)
+        if n_in is None:
+            n_in = _max_gen_io_index(code, "in")
         if patching_rect is None:
             w, h = _codebox_size(code, kwds.get("fontsize", 12.0))
             patching_rect = self.get_pos()._replace(w=w, h=h)
@@ -6624,7 +6664,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 code=code,
                 maxclass=_maxclass,
                 # ports come from the code's inN / outN, as for gen codeboxes
-                numinlets=kwds.pop("numinlets", None) or _max_gen_io_index(code, "in"),
+                numinlets=n_in,
                 numoutlets=n_out,
                 outlettype=kwds.pop("outlettype", None) or [""] * n_out,
                 patching_rect=patching_rect or self.get_pos(),
@@ -6896,7 +6936,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 parameter_enable=1,
                 saved_attribute_attributes=dict(
                     valueof=dict(
-                        parameter_initial=[initial or 0.5],
+                        parameter_initial=[0.5 if initial is None else initial],
                         parameter_initial_enable=1,
                         parameter_longname=longname,
                         # parameter_mmax=maximum,
@@ -6940,7 +6980,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 parameter_enable=1,
                 saved_attribute_attributes=dict(
                     valueof=dict(
-                        parameter_initial=[initial or 1],
+                        parameter_initial=[1 if initial is None else initial],
                         parameter_initial_enable=1,
                         parameter_longname=longname,
                         parameter_mmax=maximum,
@@ -7107,6 +7147,12 @@ class BoxFactoryMixin(AbstractPatcher):
     ) -> "Box":
         """Add a subpatcher object."""
 
+        # A supplied patcher built without parent= would serialize as a
+        # top-level {"patcher": ...} wrapper nested inside the box. Attaching
+        # it also makes its unset settings inherit from this patcher.
+        if patcher is not None:
+            patcher._parent = self
+        n_out = numoutlets if numoutlets is not None else 1
         # For subpatchers, use the text (e.g., "p subpatch") for semantic ID
         obj_name = text.split()[0] if text else "newobj"
         return self.add_box(
@@ -7122,8 +7168,8 @@ class BoxFactoryMixin(AbstractPatcher):
                 # the nested patcher has ports to count. This path also serves
                 # `add_gen`/`add_rnbo`, whose boxes must keep their outlet.
                 numinlets=numinlets if numinlets is not None else 1,
-                numoutlets=numoutlets if numoutlets is not None else 1,
-                outlettype=outlettype or [""],
+                numoutlets=n_out,
+                outlettype=outlettype if outlettype is not None else [""] * n_out,
                 patching_rect=patching_rect or self.get_pos(),
                 patcher=patcher or Patcher(parent=self),
                 **kwds,
@@ -7358,7 +7404,8 @@ class BoxFactoryMixin(AbstractPatcher):
         # The rewired cords restate connections that already exist, so checking
         # them would re-report old faults, or under "raise" abort the move with
         # the patch half rewired.
-        saved = (self._validate_connections, sub._validate_connections)
+        # Save the raw overrides, so an unset (inherited) value stays unset.
+        saved = (self._validate_connections_set, sub._validate_connections_set)
         self._validate_connections = sub._validate_connections = False
         try:
             # Crossing-in: one inlet per unique external (source_id, outlet).
@@ -7405,7 +7452,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 patcher=sub,
                 numinlets=n_in or 1,
                 numoutlets=n_out,
-                outlettype=[""] * n_out if n_out else None,
+                outlettype=[""] * n_out,
                 **kwds,
             )
             # add_subpatcher floors inlets at 1; set the exact crossing counts.
@@ -7423,7 +7470,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 idx = outlets[(line.source[0], line.source[1])][0]
                 self.add_patchline(sub_box_id, idx, line.dst, int(line.destination[1]))
         finally:
-            self._validate_connections, sub._validate_connections = saved
+            self._validate_connections_set, sub._validate_connections_set = saved
 
         return sub_box
 
@@ -7670,7 +7717,7 @@ class BoxFactoryMixin(AbstractPatcher):
         return self.add_box(
             Box(
                 id=id or self.get_id("itable"),
-                text=text or f"itable {name}",
+                text=text or (f"itable {name}" if name else "itable"),
                 maxclass="itable",
                 numinlets=2,
                 numoutlets=2,
@@ -7707,8 +7754,8 @@ class BoxFactoryMixin(AbstractPatcher):
                 numinlets=1,
                 numoutlets=3,
                 outlettype=["int", "", ""],
-                autopopulate=autopopulate or 1,
-                depth=depth or 1,
+                autopopulate=autopopulate,
+                depth=1 if depth is None else depth,
                 items=_commas(items) if items else [],
                 prefix=prefix or "",
                 patching_rect=patching_rect or self.get_pos(),
@@ -7754,7 +7801,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 enablevscroll=enablevscroll,
                 lockeddragscroll=lockeddragscroll,
                 viewvisibility=viewvisibility,
-                outlettype=outlettype or ["float", "", ""],
+                outlettype=outlettype or [""] * numoutlets,
                 patching_rect=patching_rect or self.get_pos(),
                 offset=offset or [0.0, 0.0],
                 **kwds,
@@ -10127,11 +10174,9 @@ def _within_gap(a: Any, b: Any, gap: float) -> bool:
 
 
 def _resolve_on_invalid(
-    validate_connections: Optional[bool],
-    on_invalid: Optional[str],
-    parent: Optional["AbstractPatcher"],
-) -> str:
-    """The connection policy from the two spellings, else the parent's, else warn."""
+    validate_connections: Optional[bool], on_invalid: Optional[str]
+) -> Optional[str]:
+    """The connection policy from the two spellings; None if neither is given."""
     implied = {True: "raise", False: "ignore", None: None}[validate_connections]
     if on_invalid is not None:
         if on_invalid not in _ON_INVALID:
@@ -10144,9 +10189,7 @@ def _resolve_on_invalid(
                 f"on_invalid={on_invalid!r}"
             )
         return on_invalid
-    if implied is not None:
-        return implied
-    return cast(str, getattr(parent, "_on_invalid", "warn"))
+    return implied
 
 
 class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
@@ -10268,16 +10311,14 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         self._dimension_spacing = dimension_spacing
         self._layout_mgr: AbstractLayoutManager = self.set_layout_mgr(layout)
         self._auto_hints = auto_hints
-        if auto_layout is None:
-            auto_layout = getattr(parent, "_auto_layout", False)
-        self._auto_layout = auto_layout
+        # None means "not set": the property reads the parent's value at use
+        # time, so a patcher attached after construction still inherits.
+        self._auto_layout_set = auto_layout
         # boxes and cords at the last optimize_layout(); None: never laid out
         self._laid_out: Optional[tuple[Any, ...]] = None
-        self._on_invalid = _resolve_on_invalid(validate_connections, on_invalid, parent)
-        self._validate_connections = self._on_invalid != "ignore"
-        if validate_attrs is None:
-            validate_attrs = getattr(parent, "_validate_attrs", True)
-        self._validate_attrs = validate_attrs
+        self._on_invalid_set = _resolve_on_invalid(validate_connections, on_invalid)
+        self._validate_connections_set: Optional[bool] = None
+        self._validate_attrs_set = validate_attrs
         self._strict = strict
         self._param_placement = param_placement
         self._pending_comments: list[
@@ -10340,6 +10381,48 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         # self.parameters: dict = {}
         self.dependency_cache: List[Any] = []
         self.autosave = 0
+
+    # Settings a subpatcher inherits unless set explicitly (see __init__).
+
+    @property
+    def _auto_layout(self) -> bool:
+        if self._auto_layout_set is not None:
+            return self._auto_layout_set
+        return bool(getattr(self._parent, "_auto_layout", False))
+
+    @_auto_layout.setter
+    def _auto_layout(self, value: Optional[bool]) -> None:
+        self._auto_layout_set = value
+
+    @property
+    def _on_invalid(self) -> str:
+        if self._on_invalid_set is not None:
+            return self._on_invalid_set
+        return cast(str, getattr(self._parent, "_on_invalid", "warn"))
+
+    @_on_invalid.setter
+    def _on_invalid(self, value: Optional[str]) -> None:
+        self._on_invalid_set = value
+
+    @property
+    def _validate_connections(self) -> bool:
+        if self._validate_connections_set is not None:
+            return self._validate_connections_set
+        return self._on_invalid != "ignore"
+
+    @_validate_connections.setter
+    def _validate_connections(self, value: Optional[bool]) -> None:
+        self._validate_connections_set = value
+
+    @property
+    def _validate_attrs(self) -> bool:
+        if self._validate_attrs_set is not None:
+            return self._validate_attrs_set
+        return bool(getattr(self._parent, "_validate_attrs", True))
+
+    @_validate_attrs.setter
+    def _validate_attrs(self, value: Optional[bool]) -> None:
+        self._validate_attrs_set = value
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(path='{self._path}')"
@@ -10559,10 +10642,9 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
             # Lazy import: m4l is a feature layer, kept off core's import path.
 
             payload, device_type = unpack_amxd(path.read_bytes())
-            maxpat = json.loads(payload)
         else:
-            with open(path, encoding="utf8") as f:
-                maxpat = json.load(f)
+            payload = path.read_bytes()
+        maxpat = load_patch_json(payload, path)
         patcher = Patcher.from_dict(maxpat["patcher"], save_to)
         if device_type is not None:
             patcher._device_type = device_type
@@ -11018,10 +11100,11 @@ def _lint_level(patcher: Any, findings: List[Finding], path: str) -> None:
                 )
             )
 
-    # off-canvas: object extends outside the patcher window
-    rect = patcher.rect
-    win_w, win_h = float(rect[2]), float(rect[3])
-    for b in boxes:
+    # off-canvas: object extends outside the patcher window. A loaded patch
+    # need not carry "rect"; then there is no window to check against.
+    rect = getattr(patcher, "rect", None)
+    win_w, win_h = (float(rect[2]), float(rect[3])) if rect else (0.0, 0.0)
+    for b in boxes if rect else []:
         r = b.patching_rect
         x, y, w, h = float(r[0]), float(r[1]), float(r[2]), float(r[3])
         if x < 0 or y < 0 or x + w > win_w or y + h > win_h:
@@ -11169,6 +11252,9 @@ DEVICE_TYPES: dict[str, bytes] = {
     "audio_effect": b"aaaa",
     "instrument": b"iiii",
     "midi_effect": b"mmmm",
+    # Live 12 MIDI Tools
+    "midi_transformation": b"natt",
+    "midi_generator": b"nagg",
 }
 _TAG_TO_DEVICE_TYPE: dict[bytes, str] = {v: k for k, v in DEVICE_TYPES.items()}
 
@@ -11278,7 +11364,8 @@ def pack_amxd(
     Args:
         patcher_json: The patcher JSON, as a str or pre-encoded UTF-8 bytes.
         device_type: M4L device type. One of "audio_effect" (default),
-            "instrument", or "midi_effect".
+            "instrument", "midi_effect", "midi_transformation" or
+            "midi_generator".
         patcher_filename: Filename to embed in the trailer's ``fnam`` chunk.
             Max uses this to resolve the patcher within the surrounding
             project. Defaults to ``"patcher.maxpat"``.
@@ -11340,7 +11427,8 @@ def unpack_amxd(data: bytes) -> Tuple[bytes, str]:
     Returns:
         A ``(payload, device_type)`` tuple where ``payload`` is the raw JSON
         bytes (no trailing NUL) and ``device_type`` is one of "audio_effect",
-        "instrument", or "midi_effect".
+        "instrument", "midi_effect", "midi_transformation" or
+        "midi_generator".
 
     Raises:
         PatcherIOError: on an invalid header or unrecognized device tag.
@@ -11373,35 +11461,65 @@ def unpack_amxd(data: bytes) -> Tuple[bytes, str]:
             operation="read",
         )
 
-    if data[12:16] != _PTCH_TAG:
-        raise PatcherIOError(
-            f"missing ptch tag at offset 12 (got {data[12:16]!r})",
-            operation="read",
-        )
+    # From offset 12 the file is a chunk list: FOURCC + LE u32 payload size.
+    # Max may put a "meta" chunk before "ptch", and "ciph" marks an encrypted device.
+    off = 12
+    while off + 8 <= len(data):
+        chunk = data[off : off + 4]
+        size = struct.unpack("<I", data[off + 4 : off + 8])[0]
+        if chunk == b"ciph":
+            raise PatcherIOError(
+                "encrypted amxd device is not supported", operation="read"
+            )
+        if chunk == _PTCH_TAG:
+            if off + 8 + size > len(data):
+                raise PatcherIOError(
+                    f"ptch chunk runs past end of file ({off + 8 + size} > {len(data)})",
+                    operation="read",
+                )
+            return _ptch_json(data[off + 8 : off + 8 + size]), device_type
+        off += 8 + size
+    raise PatcherIOError("no ptch chunk found", operation="read")
 
-    if data[20:24] != _MXAC_TAG:
-        raise PatcherIOError(
-            f"missing mx@c tag at offset 20 (got {data[20:24]!r})",
-            operation="read",
-        )
 
-    mxac_content_size = struct.unpack(">I", data[32:36])[0]
-    if mxac_content_size < _MXAC_PREAMBLE + 1:
-        raise PatcherIOError(
-            f"mx@c content size too small ({mxac_content_size})",
-            operation="read",
-        )
-    json_block_len = mxac_content_size - _MXAC_PREAMBLE
-    json_end_excl_nul = _HEADER_SIZE + json_block_len - 1
-    if json_end_excl_nul > len(data):
-        raise PatcherIOError(
-            f"declared JSON length runs past end of file "
-            f"({json_end_excl_nul} > {len(data)})",
-            operation="read",
-        )
+def _ptch_json(payload: bytes) -> bytes:
+    """Return the patcher JSON (no trailing NUL) from a ptch chunk payload.
 
-    json_bytes = data[_HEADER_SIZE:json_end_excl_nul]
-    return json_bytes, device_type
+    The payload is either an "mx@c" block (JSON at offset 16, possibly followed by
+    frozen dependency files) or bare JSON.
+    """
+    if payload[:4] == _MXAC_TAG:
+        mxac_content_size = struct.unpack(">I", payload[12:16])[0]
+        if mxac_content_size < _MXAC_PREAMBLE + 1:
+            raise PatcherIOError(
+                f"mx@c content size too small ({mxac_content_size})",
+                operation="read",
+            )
+        if mxac_content_size > len(payload):
+            raise PatcherIOError(
+                f"declared JSON length runs past end of file "
+                f"({mxac_content_size} > {len(payload)})",
+                operation="read",
+            )
+        blob = payload[_MXAC_PREAMBLE:mxac_content_size]
+    elif payload.lstrip()[:1] == b"{":
+        blob = payload
+    else:
+        raise PatcherIOError(
+            f"ptch payload holds neither an mx@c block nor JSON "
+            f"(starts {payload[:4]!r})",
+            operation="read",
+        )
+    # Find where the JSON value ends; frozen devices append other files after it.
+    text = blob.decode("utf-8", errors="replace")
+    start = len(text) - len(text.lstrip())
+    try:
+        _, end = json.JSONDecoder(strict=False).raw_decode(text, start)
+    except ValueError as e:
+        raise PatcherIOError(f"invalid JSON in amxd: {e}", operation="read") from e
+    end_bytes = len(text[:end].encode("utf-8"))
+    nul = blob.find(b"\x00", end_bytes)
+    return blob[:nul] if nul != -1 else blob[:end_bytes]
 
 
 def read_amxd(path: Union[str, Path]) -> Tuple[Dict[str, Any], str]:
@@ -11419,7 +11537,7 @@ def read_amxd(path: Union[str, Path]) -> Tuple[Dict[str, Any], str]:
         ) from e
 
     payload, device_type = unpack_amxd(data)
-    return json.loads(payload), device_type
+    return load_patch_json(payload, path), device_type
 
 
 def write_amxd(
@@ -11436,7 +11554,8 @@ def write_amxd(
         path: Output path.
         patcher_dict: Patcher dict (the same shape as a .maxpat JSON).
         device_type: M4L device type. One of "audio_effect" (default),
-            "instrument", or "midi_effect".
+            "instrument", "midi_effect", "midi_transformation" or
+            "midi_generator".
         patcher_filename: Filename to embed in the ``fnam`` trailer chunk.
             Defaults to the output path's stem with a ``.maxpat`` extension.
         mtime: Modification time in Max's seconds-since-1904 epoch.
@@ -12318,3 +12437,4 @@ js2max_runtime = _JS2MaxRuntimeStub()
 CURATED = MAXCLASS_DEFAULTS
 _lint = lint
 _lint_patch = lint
+get_object_info = _object_data

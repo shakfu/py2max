@@ -151,3 +151,27 @@ def test_minimal_refpage_parses(tmp_path, monkeypatch):
     cache = _cache_with(tmp_path, monkeypatch, "myobj", xml)
     data = cache.get_object_data("myobj")
     assert data["name"] == "myobj" and data["digest"] == "Does a thing"
+
+
+def test_override_without_ref_folders_falls_back_to_bundle(
+    tmp_path, monkeypatch, caplog
+):
+    """An existing dir with no *-ref/ folders used to give 0 objects, silently."""
+    monkeypatch.setenv("PY2MAX_MAX_REFPAGES", str(tmp_path))
+    cache = parser.MaxRefCache()
+    with caplog.at_level("WARNING", logger="py2max"):
+        refdict = cache.refdict
+    assert "cycle~" in refdict
+    assert "using the bundled maxref data" in caplog.text
+
+
+def test_returned_info_is_a_copy():
+    """Mutating a lookup result must not change what validation sees."""
+    from py2max.maxref import MAXCLASS_DEFAULTS, get_object_info, get_outlet_count
+
+    n = get_outlet_count("cycle~")
+    get_object_info("cycle~")["outlets"].append({})
+    assert get_outlet_count("cycle~") == n
+
+    MAXCLASS_DEFAULTS["umenu"]["numoutlets"] = 99
+    assert MAXCLASS_DEFAULTS["umenu"]["numoutlets"] != 99

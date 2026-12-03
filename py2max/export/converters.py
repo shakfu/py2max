@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import keyword
+import numbers
 import textwrap
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -43,7 +45,23 @@ def _format_rect(rect: object) -> str:
         x, y, w, h = rect
     else:
         raise ValueError(f"Unsupported rect value: {rect}")
-    return f"Rect({x}, {y}, {w}, {h})"
+    coords = (x, y, w, h)
+    # Strings would be pasted into the generated source unquoted.
+    if not all(isinstance(c, numbers.Real) for c in coords):
+        raise ValueError(f"Non-numeric rect value: {rect!r}")
+    return "Rect({}, {}, {}, {})".format(*(repr(c) for c in coords))
+
+
+def _is_name(key: object) -> bool:
+    """True if ``key`` can appear unquoted as an attribute or keyword name."""
+    return isinstance(key, str) and key.isidentifier() and not keyword.iskeyword(key)
+
+
+def _assign(target: str, key: str, formatted: str, indent: str) -> str:
+    """Emit ``target.key = value``, or ``setattr`` when ``key`` is not a name."""
+    if _is_name(key):
+        return f"{indent}{target}.{key} = {formatted}"
+    return f"{indent}setattr({target}, {key!r}, {formatted})"
 
 
 def _format_value(value: object) -> str:
@@ -85,13 +103,12 @@ def _build_patcher_attribute_lines(
             formatted = _format_rect(value)
         else:
             formatted = _format_value(value)
-        line = f"{indent}{patcher_var}.{key} = {formatted}"
-        lines.append(line)
+        lines.append(_assign(patcher_var, key, formatted, indent))
         keys_present.add(key)
     missing = sorted(_default_public_attrs() - keys_present)
     for key in missing:
-        lines.append(f"{indent}if hasattr({patcher_var}, '{key}'):")
-        lines.append(f"{indent}    delattr({patcher_var}, '{key}')")
+        lines.append(f"{indent}if hasattr({patcher_var}, {key!r}):")
+        lines.append(f"{indent}    delattr({patcher_var}, {key!r})")
     return "\n".join(lines) + ("\n" if lines else "")
 
 
@@ -126,10 +143,16 @@ def _format_box(box: dict[str, Any]) -> tuple[str, dict[str, object]]:
         parts.append(f"{key}={formatted}")
         handled.add(key)
 
+    extra: dict[str, object] = {}
     for key in sorted(box.keys()):
         if key in handled or key == "patcher":
             continue
-        parts.append(f"{key}={_format_value(box[key])}")
+        if _is_name(key):
+            parts.append(f"{key}={_format_value(box[key])}")
+        else:
+            extra[key] = box[key]
+    if extra:
+        parts.append(f"**{extra!r}")
 
     return f"Box({', '.join(parts)})", post_assign
 
@@ -208,15 +231,13 @@ def _build_lines_block(
         dst_inlet = dest[1] if len(dest) > 1 else 0
 
         var_name = f"line_{idx}"
-        lines_out.append(
-            f"{indent}{var_name} = {patcher_var}.add_patchline('{src_id}', {src_outlet}, '{dst_id}', {dst_inlet})"
-        )
+        args = ", ".join(repr(a) for a in (src_id, src_outlet, dst_id, dst_inlet))
+        lines_out.append(f"{indent}{var_name} = {patcher_var}.add_patchline({args})")
 
         for key, value in line_data.items():
             if key in {"source", "destination"}:
                 continue
-            formatted = _format_value(value)
-            lines_out.append(f"{indent}{var_name}.{key} = {formatted}")
+            lines_out.append(_assign(var_name, key, _format_value(value), indent))
 
     return "\n".join(lines_out) + ("\n" if lines_out else "")
 
@@ -259,7 +280,8 @@ def maxpat_to_python(
         helper_functions_block += "\n\n"
 
     module_text = PY_TEMPLATE.format(
-        source_name=source_path.name,
+        # json.dumps escapes quotes and newlines, so the name cannot end the docstring.
+        source_name=json.dumps(source_path.name)[1:-1],
         default_output_repr=default_output_repr,
         patcher_attr_block=patcher_attr_block,
         box_block=box_block,

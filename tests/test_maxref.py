@@ -467,3 +467,14 @@ class TestIntegration:
             # First line should be object name in caps
             assert lines[0].startswith("===")
             assert lines[0].endswith("===")
+
+
+def test_box_help_resolves_newobj_text():
+    """help()/get_info() on a text object look up its name, not 'newobj'."""
+    from py2max.maxref import get_object_info
+
+    p = Patcher()
+    osc = p.add_textbox("cycle~ 440")
+    assert get_object_info("cycle~") is not None
+    assert osc.get_info() == get_object_info("cycle~")
+    assert "No help available" not in osc.help_text()

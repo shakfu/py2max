@@ -1,5 +1,6 @@
 """maxref.py - Dynamic Max object information using .maxref.xml files"""
 
+import copy
 import gzip
 import json
 import os
@@ -177,7 +178,13 @@ class MaxRefCache:
                             name = f.name.replace(".maxref.xml", "")
                             refdict[name] = f
                             category_map[name] = prefix
-            return refdict, category_map
+            if refdict:
+                return refdict, category_map
+            logger.warning(
+                "No .maxref.xml files under %s (expected jit-ref/, max-ref/, "
+                "msp-ref/, m4l-ref/); using the bundled maxref data",
+                refpages,
+            )
 
         # No local Max install; try the prebuilt bundle.
         if _BUNDLE_PATH.exists():
@@ -252,7 +259,7 @@ class MaxRefCache:
 
             try:
                 logger.debug(f"Parsing MaxRef XML for '{name}' from {filename}")
-                cleaned = self._clean_text(filename.read_text())
+                cleaned = self._clean_text(filename.read_text(encoding="utf-8"))
                 root = ElementTree.fromstring(cleaned)
                 if root.tag != "c74object":
                     # no published schema; the root element is what all
@@ -568,6 +575,11 @@ def get_object_info(name: str) -> Optional[Dict[str, Any]]:
     Returns:
         Dictionary with complete object information or None if not found
     """
+    return copy.deepcopy(_maxref_cache.get_object_data(name))
+
+
+def _object_data(name: str) -> Optional[Dict[str, Any]]:
+    """The cached entry itself, shared and not copied: for read-only internal use."""
     return _maxref_cache.get_object_data(name)
 
 
@@ -580,7 +592,7 @@ def get_object_help(name: str) -> str:
     Returns:
         Formatted help text string
     """
-    data = get_object_info(name)
+    data = _object_data(name)
     if not data:
         return f"No help available for '{name}'"
 
@@ -673,7 +685,7 @@ def get_legacy_defaults(name: str) -> Dict[str, Any]:
     This function extracts basic information needed for backwards compatibility
     with the old MAXCLASS_DEFAULTS structure.
     """
-    data = get_object_info(name)
+    data = _object_data(name)
     if not data:
         return {}
 
@@ -795,7 +807,7 @@ def get_inlet_count(maxclass: str) -> Optional[int]:
     Returns:
         Number of inlets or None if unknown
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "inlets" in info:
         return len(info["inlets"])
     return None
@@ -810,7 +822,7 @@ def get_outlet_count(maxclass: str) -> Optional[int]:
     Returns:
         Number of outlets or None if unknown
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "outlets" in info:
         return len(info["outlets"])
     return None
@@ -825,7 +837,7 @@ def get_inlet_types(maxclass: str) -> List[str]:
     Returns:
         List of inlet type strings
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "inlets" in info:
         return [inlet.get("type", "") for inlet in info["inlets"]]
     return []
@@ -840,7 +852,7 @@ def get_outlet_types(maxclass: str) -> List[str]:
     Returns:
         List of outlet type strings
     """
-    info = get_object_info(maxclass)
+    info = _object_data(maxclass)
     if info and "outlets" in info:
         return [outlet.get("type", "") for outlet in info["outlets"]]
     return []
@@ -866,14 +878,15 @@ class MaxClassDefaults:
         """True if the object has curated defaults or a known .maxref.xml entry."""
         from .legacy import MAXCLASS_DEFAULTS as LEGACY_DEFAULTS
 
-        return key in LEGACY_DEFAULTS or get_object_info(key) is not None
+        return key in LEGACY_DEFAULTS or _object_data(key) is not None
 
     def __getitem__(self, key: str) -> Dict[str, Any]:
         """Get defaults: curated override first, then dynamic maxref discovery."""
         from .legacy import MAXCLASS_DEFAULTS as LEGACY_DEFAULTS
 
         if key in LEGACY_DEFAULTS:
-            return LEGACY_DEFAULTS[key]
+            # a copy: callers must not be able to edit the curated table
+            return copy.deepcopy(LEGACY_DEFAULTS[key])
 
         # Fall back to defaults derived dynamically from .maxref.xml.
         derived_defaults = get_legacy_defaults(key)

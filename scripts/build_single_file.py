@@ -277,6 +277,11 @@ def get_object_info(name: str) -> Optional[Dict[str, Any]]:
     }}
 
 
+# The shim builds a fresh dict per call, so the package's uncopied internal
+# lookup needs no separate implementation here.
+_object_data = get_object_info
+
+
 def get_available_objects() -> List[str]:
     """Every Max object the embedded table knows about."""
     return sorted(_maxref_table())

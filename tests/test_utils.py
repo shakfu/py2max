@@ -32,3 +32,10 @@ def test_pitch2freq_rejects_invalid_note():
 )
 def test_parse_attr_args(tokens, expected):
     assert parse_attr_args(tokens) == expected
+
+
+@pytest.mark.parametrize(
+    "spelled, same", [("Cb4", "B3"), ("B#3", "C4"), ("Fb4", "E4"), ("E#4", "F4")]
+)
+def test_pitch2freq_enharmonics_cross_octave(spelled, same):
+    assert pitch2freq(spelled) == pytest.approx(pitch2freq(same))

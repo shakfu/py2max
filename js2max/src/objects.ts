@@ -204,7 +204,7 @@ export const PORTS: Readonly<Record<string, PortEntry>> = {
   "bline": [1, 2, ["", ""]],
   "bondo": [2, 2, ["", ""]],
   "borax": [3, 9, ["", "", "", "", "", "", "", "", ""]],
-  "bpatcher": [1, 1, ["float", "", ""]],
+  "bpatcher": [1, 1, [""]],
   "bucket": [1, 1, [""]],
   "buddy": [2, 2, ["", ""]],
   "buffer~": [1, 2, ["", ""]],

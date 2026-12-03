@@ -88,3 +88,47 @@ def test_encapsulate_does_not_reraise_existing_faults():
     p._on_invalid, p._validate_connections = "raise", True
     p.encapsulate([osc], text="p osc")  # must not raise on the old metro cord
     assert p._on_invalid == "raise"
+
+
+def test_supplied_subpatcher_inherits_unset_settings():
+    """A patcher built without parent= inherits once attached, like parent=self."""
+    p = Patcher(on_invalid="raise", validate_attrs=False, auto_layout=True)
+    child = Patcher()
+    grandchild = child.add_subpatcher("p inner")._patcher  # built before attach
+    p.add_subpatcher("p sub", patcher=child)
+    for sub in (child, grandchild):
+        assert sub._on_invalid == "raise"
+        assert sub._validate_connections is True
+        assert sub._validate_attrs is False
+        assert sub._auto_layout is True
+
+
+def test_supplied_subpatcher_keeps_explicit_settings():
+    p = Patcher(on_invalid="raise", validate_attrs=False, auto_layout=True)
+    child = Patcher(on_invalid="ignore", validate_attrs=True, auto_layout=False)
+    p.add_subpatcher("p sub", patcher=child)
+    assert child._on_invalid == "ignore"
+    assert child._validate_connections is False
+    assert child._validate_attrs is True
+    assert child._auto_layout is False
+
+
+def test_supplied_subpatcher_raises_on_invalid_cord():
+    from py2max import InvalidConnectionError
+
+    p = Patcher(on_invalid="raise")
+    child = Patcher()
+    p.add_subpatcher("p sub", patcher=child)
+    osc, gain = child.add_textbox("cycle~ 440"), child.add_textbox("gain~")
+    with pytest.raises(InvalidConnectionError):
+        child.add_line(osc, gain, outlet=5)
+
+
+def test_encapsulate_keeps_inherited_policy_unset():
+    p = Patcher(on_invalid="raise")
+    sp = p.add_subpatcher("p outer")._patcher
+    a, b = sp.add_textbox("sig~ 1"), sp.add_textbox("gain~")
+    sp.add_line(a, b)
+    sp.encapsulate([b], text="p g")
+    p._on_invalid = "ignore"
+    assert sp._validate_connections is False  # still follows the parent

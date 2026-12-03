@@ -44,8 +44,11 @@ from typing import Any, Iterator, Optional
 # env helpers
 
 
+_FALSE_VALUES = {"", "0", "false", "no", "off"}
+
+
 def getenv(key: str, default: bool = False) -> bool:
-    """Convert '0','1' env values to bool {True, False}.
+    """Parse a boolean env value: '0', 'false', 'no', 'off' or empty are False.
 
     Args:
         key: Environment variable name.
@@ -54,7 +57,10 @@ def getenv(key: str, default: bool = False) -> bool:
     Returns:
         Boolean value parsed from environment variable.
     """
-    return bool(int(os.getenv(key, str(int(default)))))
+    value = os.getenv(key)
+    if value is None:
+        return default
+    return value.strip().lower() not in _FALSE_VALUES
 
 
 def getenv_str(key: str, default: Optional[str] = None) -> Optional[str]:

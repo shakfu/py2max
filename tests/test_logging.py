@@ -187,3 +187,18 @@ def test_cli_quiet_flag_silences_output(tmp_path: Path) -> None:
         f'from py2max.cli import main; main(["-q", "-vv", "new", r"{out}", "--force"])'
     )
     assert result.stderr == "", result.stderr
+
+
+@pytest.mark.parametrize("value", ["true", "yes", "on", "1", "TRUE"])
+def test_truthy_env_words_do_not_break_import(value: str) -> None:
+    """PY2MAX_DEBUG=true used to raise ValueError from int() at import."""
+    proc = run("import py2max.log as l; print(l.DEBUG)", PY2MAX_DEBUG=value)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "True"
+
+
+@pytest.mark.parametrize("value", ["false", "no", "off", "0", ""])
+def test_falsy_env_words(value: str) -> None:
+    proc = run("import py2max.log as l; print(l.COLOR)", PY2MAX_COLOR=value)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "False"

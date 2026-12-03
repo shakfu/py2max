@@ -68,7 +68,8 @@ Generate Max for Live devices directly. `Patcher.save()` / `Patcher.from_file()`
 ```python
 from py2max import Patcher
 
-# device_type: "audio_effect" (default), "instrument", or "midi_effect"
+# device_type: "audio_effect" (default), "instrument", "midi_effect",
+# "midi_transformation" or "midi_generator" (Live 12 MIDI Tools)
 p = Patcher('gain.amxd', device_type='audio_effect')
 p.enable_presentation(devicewidth=120)        # render Ableton's device strip
 

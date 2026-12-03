@@ -33,7 +33,7 @@ from typing import (
 from py2max import maxref
 from py2max.maxref import porttypes
 
-from ..exceptions import InvalidConnectionError
+from ..exceptions import InvalidConnectionError, InvalidObjectError
 from ..log import get_logger
 from ..utils import kwds_filter, parse_attr_args
 from .abstract import AbstractBox, AbstractPatcher, AbstractPatchline
@@ -198,10 +198,12 @@ def unknown_attrs(name: str, keys: Iterable[str]) -> List[str]:
     """
     from ..maxref.legacy import MAXCLASS_DEFAULTS as CURATED
 
-    info = maxref.get_object_info(name)
+    from ..maxref.parser import _object_data
+
+    info = _object_data(name)
     if not info:
         return []
-    jbox = maxref.get_object_info("jbox") or {}
+    jbox = _object_data("jbox") or {}
     known = (
         UNIVERSAL_BOX_ATTRS
         | SAVED_BOX_ATTRS.get(name, frozenset())
@@ -552,6 +554,10 @@ class BoxFactoryMixin(AbstractPatcher):
             >>> gain = p.add_textbox('gain~')
             >>> metro = p.add_textbox('metro 500')
         """
+        if not text.split():
+            raise InvalidObjectError(
+                "add_textbox needs object text, got an empty string"
+            )
         _maxclass, *tail = text.split()
 
         defaults = maxref.MAXCLASS_DEFAULTS.get(_maxclass)
@@ -828,7 +834,13 @@ class BoxFactoryMixin(AbstractPatcher):
                     hot=0,
                 )
 
-        n_out = kwds.pop("numoutlets", None) or _max_gen_io_index(code, "out")
+        # `is None`, not `or`: an explicit 0 ports is valid (see Box.__init__).
+        n_out = kwds.pop("numoutlets", None)
+        if n_out is None:
+            n_out = _max_gen_io_index(code, "out")
+        n_in = kwds.pop("numinlets", None)
+        if n_in is None:
+            n_in = _max_gen_io_index(code, "in")
         if patching_rect is None:
             w, h = _codebox_size(code, kwds.get("fontsize", 12.0))
             patching_rect = self.get_pos()._replace(w=w, h=h)
@@ -838,7 +850,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 code=code,
                 maxclass=_maxclass,
                 # ports come from the code's inN / outN, as for gen codeboxes
-                numinlets=kwds.pop("numinlets", None) or _max_gen_io_index(code, "in"),
+                numinlets=n_in,
                 numoutlets=n_out,
                 outlettype=kwds.pop("outlettype", None) or [""] * n_out,
                 patching_rect=patching_rect or self.get_pos(),
@@ -1111,7 +1123,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 parameter_enable=1,
                 saved_attribute_attributes=dict(
                     valueof=dict(
-                        parameter_initial=[initial or 0.5],
+                        parameter_initial=[0.5 if initial is None else initial],
                         parameter_initial_enable=1,
                         parameter_longname=longname,
                         # parameter_mmax=maximum,
@@ -1155,7 +1167,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 parameter_enable=1,
                 saved_attribute_attributes=dict(
                     valueof=dict(
-                        parameter_initial=[initial or 1],
+                        parameter_initial=[1 if initial is None else initial],
                         parameter_initial_enable=1,
                         parameter_longname=longname,
                         parameter_mmax=maximum,
@@ -1323,6 +1335,12 @@ class BoxFactoryMixin(AbstractPatcher):
         """Add a subpatcher object."""
         from .patcher import Patcher
 
+        # A supplied patcher built without parent= would serialize as a
+        # top-level {"patcher": ...} wrapper nested inside the box. Attaching
+        # it also makes its unset settings inherit from this patcher.
+        if patcher is not None:
+            patcher._parent = self
+        n_out = numoutlets if numoutlets is not None else 1
         # For subpatchers, use the text (e.g., "p subpatch") for semantic ID
         obj_name = text.split()[0] if text else "newobj"
         return self.add_box(
@@ -1338,8 +1356,8 @@ class BoxFactoryMixin(AbstractPatcher):
                 # the nested patcher has ports to count. This path also serves
                 # `add_gen`/`add_rnbo`, whose boxes must keep their outlet.
                 numinlets=numinlets if numinlets is not None else 1,
-                numoutlets=numoutlets if numoutlets is not None else 1,
-                outlettype=outlettype or [""],
+                numoutlets=n_out,
+                outlettype=outlettype if outlettype is not None else [""] * n_out,
                 patching_rect=patching_rect or self.get_pos(),
                 patcher=patcher or Patcher(parent=self),
                 **kwds,
@@ -1575,7 +1593,8 @@ class BoxFactoryMixin(AbstractPatcher):
         # The rewired cords restate connections that already exist, so checking
         # them would re-report old faults, or under "raise" abort the move with
         # the patch half rewired.
-        saved = (self._validate_connections, sub._validate_connections)
+        # Save the raw overrides, so an unset (inherited) value stays unset.
+        saved = (self._validate_connections_set, sub._validate_connections_set)
         self._validate_connections = sub._validate_connections = False
         try:
             # Crossing-in: one inlet per unique external (source_id, outlet).
@@ -1622,7 +1641,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 patcher=sub,
                 numinlets=n_in or 1,
                 numoutlets=n_out,
-                outlettype=[""] * n_out if n_out else None,
+                outlettype=[""] * n_out,
                 **kwds,
             )
             # add_subpatcher floors inlets at 1; set the exact crossing counts.
@@ -1640,7 +1659,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 idx = outlets[(line.source[0], line.source[1])][0]
                 self.add_patchline(sub_box_id, idx, line.dst, int(line.destination[1]))
         finally:
-            self._validate_connections, sub._validate_connections = saved
+            self._validate_connections_set, sub._validate_connections_set = saved
 
         return sub_box
 
@@ -1889,7 +1908,7 @@ class BoxFactoryMixin(AbstractPatcher):
         return self.add_box(
             Box(
                 id=id or self.get_id("itable"),
-                text=text or f"itable {name}",
+                text=text or (f"itable {name}" if name else "itable"),
                 maxclass="itable",
                 numinlets=2,
                 numoutlets=2,
@@ -1926,8 +1945,8 @@ class BoxFactoryMixin(AbstractPatcher):
                 numinlets=1,
                 numoutlets=3,
                 outlettype=["int", "", ""],
-                autopopulate=autopopulate or 1,
-                depth=depth or 1,
+                autopopulate=autopopulate,
+                depth=1 if depth is None else depth,
                 items=_commas(items) if items else [],
                 prefix=prefix or "",
                 patching_rect=patching_rect or self.get_pos(),
@@ -1973,7 +1992,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 enablevscroll=enablevscroll,
                 lockeddragscroll=lockeddragscroll,
                 viewvisibility=viewvisibility,
-                outlettype=outlettype or ["float", "", ""],
+                outlettype=outlettype or [""] * numoutlets,
                 patching_rect=patching_rect or self.get_pos(),
                 offset=offset or [0.0, 0.0],
                 **kwds,

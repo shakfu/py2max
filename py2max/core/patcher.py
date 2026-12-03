@@ -13,7 +13,6 @@ Example:
     >>> p.save()
 """
 
-import json
 import re
 from pathlib import Path
 from typing import (
@@ -34,7 +33,7 @@ if TYPE_CHECKING:
 
 from py2max import layout as layout_module
 from py2max.log import get_logger
-from py2max.utils import object_name
+from py2max.utils import load_patch_json, object_name
 
 from .abstract import (
     AbstractBox,
@@ -88,11 +87,9 @@ def _within_gap(a: Any, b: Any, gap: float) -> bool:
 
 
 def _resolve_on_invalid(
-    validate_connections: Optional[bool],
-    on_invalid: Optional[str],
-    parent: Optional["AbstractPatcher"],
-) -> str:
-    """The connection policy from the two spellings, else the parent's, else warn."""
+    validate_connections: Optional[bool], on_invalid: Optional[str]
+) -> Optional[str]:
+    """The connection policy from the two spellings; None if neither is given."""
     implied = {True: "raise", False: "ignore", None: None}[validate_connections]
     if on_invalid is not None:
         if on_invalid not in _ON_INVALID:
@@ -105,9 +102,7 @@ def _resolve_on_invalid(
                 f"on_invalid={on_invalid!r}"
             )
         return on_invalid
-    if implied is not None:
-        return implied
-    return cast(str, getattr(parent, "_on_invalid", "warn"))
+    return implied
 
 
 class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
@@ -229,16 +224,14 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         self._dimension_spacing = dimension_spacing
         self._layout_mgr: AbstractLayoutManager = self.set_layout_mgr(layout)
         self._auto_hints = auto_hints
-        if auto_layout is None:
-            auto_layout = getattr(parent, "_auto_layout", False)
-        self._auto_layout = auto_layout
+        # None means "not set": the property reads the parent's value at use
+        # time, so a patcher attached after construction still inherits.
+        self._auto_layout_set = auto_layout
         # boxes and cords at the last optimize_layout(); None: never laid out
         self._laid_out: Optional[tuple[Any, ...]] = None
-        self._on_invalid = _resolve_on_invalid(validate_connections, on_invalid, parent)
-        self._validate_connections = self._on_invalid != "ignore"
-        if validate_attrs is None:
-            validate_attrs = getattr(parent, "_validate_attrs", True)
-        self._validate_attrs = validate_attrs
+        self._on_invalid_set = _resolve_on_invalid(validate_connections, on_invalid)
+        self._validate_connections_set: Optional[bool] = None
+        self._validate_attrs_set = validate_attrs
         self._strict = strict
         self._param_placement = param_placement
         self._pending_comments: list[
@@ -301,6 +294,48 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         # self.parameters: dict = {}
         self.dependency_cache: List[Any] = []
         self.autosave = 0
+
+    # Settings a subpatcher inherits unless set explicitly (see __init__).
+
+    @property
+    def _auto_layout(self) -> bool:
+        if self._auto_layout_set is not None:
+            return self._auto_layout_set
+        return bool(getattr(self._parent, "_auto_layout", False))
+
+    @_auto_layout.setter
+    def _auto_layout(self, value: Optional[bool]) -> None:
+        self._auto_layout_set = value
+
+    @property
+    def _on_invalid(self) -> str:
+        if self._on_invalid_set is not None:
+            return self._on_invalid_set
+        return cast(str, getattr(self._parent, "_on_invalid", "warn"))
+
+    @_on_invalid.setter
+    def _on_invalid(self, value: Optional[str]) -> None:
+        self._on_invalid_set = value
+
+    @property
+    def _validate_connections(self) -> bool:
+        if self._validate_connections_set is not None:
+            return self._validate_connections_set
+        return self._on_invalid != "ignore"
+
+    @_validate_connections.setter
+    def _validate_connections(self, value: Optional[bool]) -> None:
+        self._validate_connections_set = value
+
+    @property
+    def _validate_attrs(self) -> bool:
+        if self._validate_attrs_set is not None:
+            return self._validate_attrs_set
+        return bool(getattr(self._parent, "_validate_attrs", True))
+
+    @_validate_attrs.setter
+    def _validate_attrs(self, value: Optional[bool]) -> None:
+        self._validate_attrs_set = value
 
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(path='{self._path}')"
@@ -522,10 +557,9 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
             from py2max.m4l import unpack_amxd
 
             payload, device_type = unpack_amxd(path.read_bytes())
-            maxpat = json.loads(payload)
         else:
-            with open(path, encoding="utf8") as f:
-                maxpat = json.load(f)
+            payload = path.read_bytes()
+        maxpat = load_patch_json(payload, path)
         patcher = Patcher.from_dict(maxpat["patcher"], save_to)
         if device_type is not None:
             patcher._device_type = device_type
