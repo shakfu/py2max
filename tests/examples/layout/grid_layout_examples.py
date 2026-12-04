@@ -12,14 +12,27 @@ This example is used in:
 from py2max import Patcher
 
 
+def _mix_to_stereo(p, sources, level=0.05):
+    """Sum ``sources`` and send them, scaled by ``level``, to both channels."""
+    mix = p.add_textbox("+~")
+    gain = p.add_textbox(f"*~ {level}")
+    dac = p.add_textbox("ezdac~")
+    for src in sources:
+        p.add_line(src, mix)  # signals into one inlet are summed
+    p.add_line(mix, gain)
+    p.add_line(gain, dac)
+    p.add_line(gain, dac, inlet=1)
+    return dac
+
+
 def create_basic_grid_horizontal():
     """Basic horizontal grid layout."""
     # Horizontal grid layout (default)
     p = Patcher("grid-horizontal.maxpat", layout="grid", flow_direction="horizontal")
 
     # Add objects - they'll be arranged left-to-right, wrapping when needed
-    for i in range(12):
-        p.add_textbox(f"cycle~ {440 + i * 55}")
+    oscs = [p.add_textbox(f"cycle~ {440 + i * 55}") for i in range(12)]
+    _mix_to_stereo(p, oscs)
 
     p.save()
     return p
@@ -31,8 +44,8 @@ def create_basic_grid_vertical():
     p = Patcher("grid-vertical.maxpat", layout="grid", flow_direction="vertical")
 
     # Objects arranged top-to-bottom, wrapping when needed
-    for i in range(12):
-        p.add_textbox(f"cycle~ {440 + i * 55}")
+    oscs = [p.add_textbox(f"cycle~ {440 + i * 55}") for i in range(12)]
+    _mix_to_stereo(p, oscs)
 
     p.save()
     return p
@@ -48,7 +61,7 @@ def create_clustered_grid():
     for chain_num in range(3):
         # Create a signal processing chain
         osc = p.add_textbox(f"cycle~ {220 * (chain_num + 1)}")
-        filter_obj = p.add_textbox("biquad~")
+        filter_obj = p.add_textbox("svf~ 1000 0.5")  # outlet 0: low-pass
         delay = p.add_textbox("delay~ 44100 22050")  # samples
         gain = p.add_textbox("*~ 0.3")
 
@@ -60,12 +73,16 @@ def create_clustered_grid():
         chains.append([osc, filter_obj, delay, gain])
 
     # Add some control objects
-    p.add_floatparam("master_volume", initial=0.5)
+    master_volume = p.add_floatparam("master_volume", initial=0.5)
+    master = p.add_textbox("*~ 0.5")
     output = p.add_textbox("ezdac~")
 
-    # Connect all chains to output
+    # Connect all chains to the master gain, then to both channels
     for chain in chains:
-        p.add_line(chain[-1], output)  # Connect last object in each chain
+        p.add_line(chain[-1], master)  # Connect last object in each chain
+    p.add_line(master_volume, master, inlet=1)
+    p.add_line(master, output)
+    p.add_line(master, output, inlet=1)
 
     # Optimize layout - connected objects will be clustered together
     p.optimize_layout()
@@ -86,7 +103,8 @@ def create_mixed_layout():
         ctrl = p.add_floatparam(
             f"control{i}",
             initial=i * 0.1,
-            rect=Rect(control_rect.x, control_rect.y + i * 40, 60, 22),
+            # 50 px apart: each number box needs room for its label above
+            rect=Rect(control_rect.x, control_rect.y + i * 50, 60, 22),
         )
         controls.append(ctrl)
 
@@ -100,6 +118,12 @@ def create_mixed_layout():
     for i, (ctrl, proc) in enumerate(zip(controls, processors)):
         p.add_line(ctrl, proc, inlet=2)  # lores~ resonance (0-1)
 
+    # Filters need a source and an output to be heard
+    noise = p.add_textbox("noise~")
+    for proc in processors:
+        p.add_line(noise, proc)
+    _mix_to_stereo(p, processors)
+
     # Only auto-positioned objects affected by optimization
     p.optimize_layout()
     p.save()
@@ -108,7 +132,12 @@ def create_mixed_layout():
 
 def create_large_clustered_patch():
     """Large patch demonstrating clustering performance."""
+    from py2max.core.common import Rect
+
     p = Patcher("large-clustered.maxpat", layout="grid", cluster_connected=True)
+    # clustering divides the window between clusters; 640x480 is too small
+    # for 12 labelled controls
+    p.rect = Rect(85.0, 104.0, 900.0, 600.0)
 
     # Create multiple effect chains
     effect_chains = []
@@ -157,6 +186,7 @@ def create_large_clustered_patch():
     p.add_line(master_mixer, master_mult)
     p.add_line(master_gain, master_mult, outlet=0, inlet=1)
     p.add_line(master_mult, output)
+    p.add_line(master_mult, output, inlet=1)
 
     # Clustering will group connected components
     p.optimize_layout()

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="28.0 28.0 532.0 424.0" width="532.0" height="424.0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="28.0 28.0 516.9 252.0" width="516.9" height="252.0">
 
 <defs>
   <style>
@@ -7,44 +7,46 @@
   </style>
 </defs>
 
-<text x="294.0" y="48.0" font-family="Monaco, Courier, monospace" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">Random Note Generator</text>
+<rect x="28.0" y="28.0" width="516.9" height="252.0" fill="#cfcfcf" />
+
+<text x="286.45" y="48.0" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#1a1a1a" text-anchor="middle">Random Note Generator</text>
 
 <!-- Patchlines -->
-<line x1="78.0" y1="70.0" x2="212.0" y2="48.0" stroke="#666666" stroke-width="2" stroke-linecap="round" />
-<line x1="222.0" y1="70.0" x2="366.0" y2="48.0" stroke="#666666" stroke-width="2" stroke-linecap="round" />
-<line x1="366.0" y1="70.0" x2="500.0" y2="48.0" stroke="#666666" stroke-width="2" stroke-linecap="round" />
-<line x1="510.0" y1="70.0" x2="59.0" y2="120.0" stroke="#666666" stroke-width="2" stroke-linecap="round" />
-<line x1="55.333333333333336" y1="260.0" x2="79.0" y2="387.0" stroke="#666666" stroke-width="2" stroke-linecap="round" />
-<line x1="55.333333333333336" y1="260.0" x2="94.0" y2="387.0" stroke="#666666" stroke-width="2" stroke-linecap="round" />
+<line x1="83.65" y1="70.0" x2="216.86666666666667" y2="48.0" stroke="#5a5a5a" stroke-width="1.2" stroke-linecap="round" />
+<line x1="229.3" y1="70.0" x2="352.95" y2="48.0" stroke="#5a5a5a" stroke-width="1.2" stroke-linecap="round" />
+<line x1="352.95" y1="70.0" x2="494.96666666666664" y2="48.0" stroke="#5a5a5a" stroke-width="1.2" stroke-linecap="round" />
+<line x1="502.45" y1="70.0" x2="59.0" y2="120.0" stroke="#b58900" stroke-width="2.4" stroke-linecap="round" />
+<line x1="55.333333333333336" y1="260.0" x2="207.0" y2="120.0" stroke="#b58900" stroke-width="2.4" stroke-linecap="round" />
+<line x1="55.333333333333336" y1="260.0" x2="222.0" y2="120.0" stroke="#b58900" stroke-width="2.4" stroke-linecap="round" />
 
 <!-- Boxes -->
-<rect x="48.0" y="48.0" width="60.0" height="22.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="53.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">metro 1000</text>
-<circle cx="68.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="88.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="78.0" cy="70.0" r="3" fill="#ff8040" stroke="#333333" stroke-width="0.5" />
-<rect x="192.0" y="48.0" width="60.0" height="22.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="197.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">random 127</text>
-<circle cx="212.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="232.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="222.0" cy="70.0" r="3" fill="#ff8040" stroke="#333333" stroke-width="0.5" />
-<rect x="336.0" y="48.0" width="60.0" height="22.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="341.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">mtof</text>
-<circle cx="366.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="366.0" cy="70.0" r="3" fill="#ff8040" stroke="#333333" stroke-width="0.5" />
-<rect x="480.0" y="48.0" width="60.0" height="22.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="485.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">cycle~</text>
-<circle cx="500.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="520.0" cy="48.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="510.0" cy="70.0" r="3" fill="#ff8040" stroke="#333333" stroke-width="0.5" />
-<rect x="48.0" y="120.0" width="22.0" height="140.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="53.0" y="194.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">gain~ 0.3</text>
-<circle cx="59.0" cy="120.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="55.333333333333336" cy="260.0" r="3" fill="#ff8040" stroke="#333333" stroke-width="0.5" />
-<circle cx="62.666666666666664" cy="260.0" r="3" fill="#ff8040" stroke="#333333" stroke-width="0.5" />
-<rect x="64.0" y="387.0" width="45.0" height="45.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="69.0" y="413.5" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">ezdac~</text>
-<circle cx="79.0" cy="387.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
-<circle cx="94.0" cy="387.0" r="3" fill="#4080ff" stroke="#333333" stroke-width="0.5" />
+<rect x="48.0" y="48.0" width="71.3" height="22.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="53.0" y="63.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">metro 1000</text>
+<circle cx="71.76666666666667" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="95.53333333333333" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="83.65" cy="70.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<rect x="192.0" y="48.0" width="74.6" height="22.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="197.0" y="63.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">random 127</text>
+<circle cx="216.86666666666667" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="241.73333333333332" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="229.3" cy="70.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<rect x="336.0" y="48.0" width="33.9" height="22.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="341.0" y="63.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">mtof</text>
+<circle cx="352.95" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="352.95" cy="70.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<rect x="480.0" y="48.0" width="44.9" height="22.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="485.0" y="63.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">cycle~</text>
+<circle cx="494.96666666666664" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="509.93333333333334" cy="48.0" r="2.5" fill="#1f1f1f" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="502.45" cy="70.0" r="2.5" fill="#2e8b57" stroke="#8c8c8c" stroke-width="0.5" />
+<rect x="48.0" y="120.0" width="22.0" height="140.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="53.0" y="194.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">gain~</text>
+<circle cx="59.0" cy="120.0" r="2.5" fill="#2e8b57" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="55.333333333333336" cy="260.0" r="2.5" fill="#2e8b57" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="62.666666666666664" cy="260.0" r="2.5" fill="#2e8b57" stroke="#8c8c8c" stroke-width="0.5" />
+<rect x="192.0" y="120.0" width="45.0" height="45.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="197.0" y="146.5" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">ezdac~</text>
+<circle cx="207.0" cy="120.0" r="2.5" fill="#2e8b57" stroke="#8c8c8c" stroke-width="0.5" />
+<circle cx="222.0" cy="120.0" r="2.5" fill="#2e8b57" stroke="#8c8c8c" stroke-width="0.5" />
 
 </svg>

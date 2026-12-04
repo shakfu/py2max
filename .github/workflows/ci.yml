@@ -13,7 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+    env:
+      # uv sync/run otherwise pick their own interpreter, not the matrix one;
+      # +gil keeps a free-threaded build (no abi3 wheels) from being chosen
+      UV_PYTHON: ${{ matrix.python-version }}+gil
 
     steps:
       - uses: actions/checkout@v7

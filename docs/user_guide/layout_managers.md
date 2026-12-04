@@ -145,6 +145,7 @@ p.add_line(eq, compressor)
 p.add_line(compressor, delay)
 p.add_line(delay, reverb)
 p.add_line(reverb, output)
+p.add_line(reverb, output, inlet=1)
 
 # Layout will arrange objects in hierarchical levels
 p.optimize_layout()
@@ -488,6 +489,7 @@ dac = p.add_textbox('ezdac~')
 p.add_line(freq, osc, inlet=0)    # frequency
 p.add_line(phase, osc, inlet=1)   # phase
 p.add_line(osc, dac)
+p.add_line(osc, dac, inlet=1)
 p.optimize_layout()               # freq/phase are docked above cycle~
 ```
 

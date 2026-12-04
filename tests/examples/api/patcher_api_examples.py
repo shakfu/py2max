@@ -36,10 +36,10 @@ def demonstrate_object_creation():
     """Demonstrate different object creation methods."""
     p = Patcher("objects-demo.maxpat")
 
-    # Generic text-based objects
-    p.add_textbox("cycle~ 440")
-    p.add_textbox("lores~ 1000 0.5")
-    p.add_textbox("gain~")
+    # Generic text-based objects (left unconnected: this shows creation)
+    p.add_textbox("cycle~ 440")  # py2max: noqa: W-SIGNAL-UNUSED
+    p.add_textbox("lores~ 1000 0.5")  # py2max: noqa: W-SIGNAL-UNUSED
+    p.add_textbox("gain~")  # py2max: noqa: W-SIGNAL-UNUSED
 
     # UI objects
     p.add_message("bang")
@@ -74,7 +74,7 @@ def demonstrate_connections():
     osc1 = p.add_textbox("cycle~ 220")
     osc2 = p.add_textbox("cycle~ 330")
     mixer = p.add_textbox("+~")
-    filter_obj = p.add_textbox("biquad~")
+    filter_obj = p.add_textbox("svf~ 1000 0.5")  # outlet 0: low-pass
     gain1 = p.add_textbox("*~ 0.5")
     gain2 = p.add_textbox("*~ 0.3")
     output = p.add_textbox("ezdac~")
@@ -90,9 +90,9 @@ def demonstrate_connections():
     p.add_line(filter_obj, gain1)
     p.add_line(filter_obj, gain2)
 
-    # Fan-in to single destination
+    # One gain per output channel
     p.add_line(gain1, output)
-    p.add_line(gain2, output)
+    p.add_line(gain2, output, inlet=1)
 
     p.save()
     return p
@@ -103,11 +103,16 @@ def demonstrate_layout_management():
     # Grid layout with clustering
     p1 = Patcher("layout-grid.maxpat", layout="grid", cluster_connected=True)
 
-    # Create connected components
+    # Create connected components, summed into one output
+    mix = p1.add_textbox("+~")
+    out = p1.add_textbox("ezdac~")
     for i in range(3):
         osc = p1.add_textbox(f"cycle~ {220 * (i + 1)}")
         gain = p1.add_textbox("*~ 0.3")
         p1.add_line(osc, gain)
+        p1.add_line(gain, mix)
+    p1.add_line(mix, out)
+    p1.add_line(mix, out, inlet=1)
 
     # Add unconnected objects
     p1.add_textbox("metro 500")
@@ -120,13 +125,14 @@ def demonstrate_layout_management():
     p2 = Patcher("layout-flow.maxpat", layout="flow", flow_direction="horizontal")
 
     input_obj = p2.add_textbox("adc~")
-    proc1 = p2.add_textbox("biquad~")
+    proc1 = p2.add_textbox("svf~ 1000 0.5")  # outlet 0: low-pass
     proc2 = p2.add_textbox("delay~ 44100 11025")  # samples
     output_obj = p2.add_textbox("dac~")
 
     p2.add_line(input_obj, proc1)
     p2.add_line(proc1, proc2)
     p2.add_line(proc2, output_obj)
+    p2.add_line(proc2, output_obj, inlet=1)
 
     p2.optimize_layout()
     p2.save()
@@ -144,6 +150,7 @@ def demonstrate_file_operations():
 
     p1.add_line(osc, gain)
     p1.add_line(gain, output)
+    p1.add_line(gain, output, inlet=1)
     p1.save()
 
     # Create a second patch (file loading can be complex)
@@ -157,6 +164,7 @@ def demonstrate_file_operations():
     p2.add_line(osc2, delay)
     p2.add_line(delay, gain2)
     p2.add_line(gain2, output2)
+    p2.add_line(gain2, output2, inlet=1)
 
     # Save modified version
     p2.save()
@@ -171,7 +179,7 @@ def demonstrate_patch_introspection():
     # Add various objects
     osc = p.add_textbox("cycle~ 440")
     umenu = p.add_textbox("umenu")
-    gain = p.add_textbox("gain~")
+    gain = p.add_textbox("gain~")  # py2max: noqa: W-SIGNAL-UNUSED
 
     p.add_line(osc, gain)
 

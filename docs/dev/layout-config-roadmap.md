@@ -78,4 +78,4 @@ At least one release after step 2. Remove the six keywords, the `Patcher` fields
 
 1. **Should subpatchers inherit the parent's layout name** rather than take the default? This makes `Patcher(layout="flow")` lay out its subpatchers as flow too.
 2. **`configure(**options)` on managers**, so that `optimize_layout(**options)` passes any layout-time option through. Deferred. It needs a rule that rejects options read as boxes are added (`flow_direction`, `pad`), and unknown options must raise.
-3. **Version numbers.** The library is pre-1.0, so a minor bump may break. 0.6.0 shipped `align_ports`, `topdown` and step 3. Suggested: steps 1, 2 and 4 as 0.7.0, 0.8.0 and 0.9.0.
+3. **Version numbers.** The library is pre-1.0, so a minor bump may break. 0.6.0 shipped `align_ports`, `topdown` and step 3. 0.7.0 shipped no step. Suggested: steps 1, 2 and 4 as 0.8.0, 0.9.0 and 0.10.0.

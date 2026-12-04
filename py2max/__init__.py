@@ -39,12 +39,13 @@ Example:
     >>> gain = p.add_textbox('gain~')
     >>> dac = p.add_textbox('ezdac~')
     >>> p.add_line(osc, gain)
-    >>> p.add_line(gain, dac)
+    >>> p.add_line(gain, dac)  # left
+    >>> p.add_line(gain, dac, inlet=1)  # right
     >>> p.to_svg('/tmp/preview.svg')  # Export to SVG
     >>> p.save()
 """
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 from .core import Box, Patcher, Patchline
 from .core.props import BoxProps, TextboxProps

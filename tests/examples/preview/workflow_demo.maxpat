@@ -55,13 +55,13 @@
                     "patching_rect": [
                         48.0,
                         48.0,
-                        60.0,
+                        71.3,
                         22.0
                     ],
-                    "text": "metro 1000",
                     "outlettype": [
                         ""
-                    ]
+                    ],
+                    "text": "metro 1000"
                 }
             },
             {
@@ -73,13 +73,13 @@
                     "patching_rect": [
                         192.0,
                         48.0,
-                        60.0,
+                        74.6,
                         22.0
                     ],
-                    "text": "random 127",
                     "outlettype": [
                         ""
-                    ]
+                    ],
+                    "text": "random 127"
                 }
             },
             {
@@ -91,13 +91,13 @@
                     "patching_rect": [
                         336.0,
                         48.0,
-                        60.0,
+                        33.9,
                         22.0
                     ],
-                    "text": "mtof",
                     "outlettype": [
                         ""
-                    ]
+                    ],
+                    "text": "mtof"
                 }
             },
             {
@@ -109,13 +109,13 @@
                     "patching_rect": [
                         480.0,
                         48.0,
-                        60.0,
+                        44.9,
                         22.0
                     ],
-                    "text": "cycle~",
                     "outlettype": [
                         "signal"
-                    ]
+                    ],
+                    "text": "cycle~"
                 }
             },
             {
@@ -130,7 +130,6 @@
                         22.0,
                         140.0
                     ],
-                    "text": "gain~ 0.3",
                     "outlettype": [
                         "signal",
                         ""
@@ -142,17 +141,14 @@
                     "id": "obj-6",
                     "maxclass": "ezdac~",
                     "numinlets": 2,
-                    "numoutlets": 1,
+                    "numoutlets": 0,
                     "patching_rect": [
-                        64.0,
-                        387.0,
+                        192.0,
+                        120.0,
                         45.0,
                         45.0
                     ],
-                    "text": "ezdac~",
-                    "outlettype": [
-                        ""
-                    ]
+                    "outlettype": []
                 }
             }
         ],

@@ -31,6 +31,7 @@ def create_horizontal_flow():
     p.add_line(compressor, delay)
     p.add_line(delay, reverb)
     p.add_line(reverb, output)
+    p.add_line(reverb, output, inlet=1)
 
     # Layout will arrange objects in hierarchical levels
     p.optimize_layout()
@@ -161,6 +162,7 @@ def create_parallel_processing():
     p.add_line(path2_gain, final_mixer)
     p.add_line(path3_gain, final_mixer)
     p.add_line(final_mixer, output)
+    p.add_line(final_mixer, output, inlet=1)
 
     p.optimize_layout()
     p.save()
@@ -192,6 +194,7 @@ def create_feedback_flow():
     p.add_line(input_mixer, main_gain)
     p.add_line(main_gain, main_filter)
     p.add_line(main_filter, output)
+    p.add_line(main_filter, output, inlet=1)
 
     # Feedback path
     p.add_line(main_filter, tapin)

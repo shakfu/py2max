@@ -43,6 +43,8 @@ W_SIGNAL_UNUSED = "W-SIGNAL-UNUSED"
 W_BANG_IGNORED = "W-BANG-IGNORED"
 W_BANG_REPEATS = "W-BANG-REPEATS"
 W_METRO_INTERVAL = "W-METRO-INTERVAL"
+W_ADSR_NO_GATE = "W-ADSR-NO-GATE"
+W_BIQUAD_ZERO = "W-BIQUAD-ZERO"
 
 #: one-line description per code (``py2max validate --list-rules``)
 RULES = {
@@ -62,6 +64,8 @@ RULES = {
     W_BANG_IGNORED: "a bang into an inlet that does nothing with it",
     W_BANG_REPEATS: "only bangs reach an arithmetic object: its output never changes",
     W_METRO_INTERVAL: "a number box into metro's on/off inlet, not its interval",
+    W_ADSR_NO_GATE: "adsr~ output is used but nothing reaches its gate inlet",
+    W_BIQUAD_ZERO: "biquad~ feed-forward coefficients a0, a1, a2 are all 0: silence",
 }
 
 
@@ -102,6 +106,8 @@ def _port(pair: Any, idx: int) -> int:
     return int(pair[idx]) if len(pair) > idx else 0
 
 
+#: recorders whose signal outlet reports progress (elapsed ms, sync), not audio
+_PROGRESS_OUTLETS = {"sfrecord~", "record~"}
 # arithmetic objects: a bang into the left inlet re-sends the stored result
 _ARITHMETIC = frozenset(
     "+ - * / % !- !/ pow min max & | << >> == != > < >= <= && ||".split()
@@ -127,6 +133,20 @@ def _emits(box: Any, outlet: int) -> str:
     if name in ("sel", "select") and outlet < len(args):
         return porttypes.BANG
     return porttypes.outlet_emits(name, outlet)
+
+
+def _biquad_silent(args: List[str]) -> bool:
+    """True if biquad~ arguments leave a0, a1 and a2 at 0 (missing ones are 0)."""
+    coeffs_text = []
+    for a in args[:3]:
+        if a.startswith("@"):  # attributes follow the arguments
+            break
+        coeffs_text.append(a)
+    try:
+        coeffs = [float(a) for a in coeffs_text]
+    except ValueError:
+        return False  # not plain numbers: cannot tell
+    return not any(coeffs)
 
 
 def _lint_semantics(
@@ -164,7 +184,7 @@ def _lint_semantics(
                     f"connect the source to the {other} inlet too",
                 )
 
-        args = (getattr(box, "text", "") or "").split()[1:]
+        args: List[str] = str(getattr(box, "text", "") or "").split()[1:]
         if name == "*~" and not args and inlets.get(0) and not inlets.get(1):
             warn(
                 W_ZERO_GAIN,
@@ -173,7 +193,30 @@ def _lint_semantics(
                 "multiplies by 0; give it an argument or connect inlet 1",
             )
 
-        if n_out and not out_count.get(box.id):
+        if name == "adsr~" and out_count.get(box.id) and not inlets.get(0):
+            warn(
+                W_ADSR_NO_GATE,
+                box,
+                "nothing reaches adsr~'s gate inlet, so its output stays 0; "
+                "send a non-zero number to start it and 0 to release it",
+            )
+
+        if (
+            name == "biquad~"
+            and inlets.get(0)
+            and all(_emits(s, o) == porttypes.SIGNAL for s, o in inlets[0])
+            and not any(inlets.get(i) for i in (1, 2, 3))
+            and _biquad_silent(args)
+        ):
+            warn(
+                W_BIQUAD_ZERO,
+                box,
+                "biquad~ coefficients a0, a1 and a2 are 0 (the default), so it "
+                "outputs silence; give 5 coefficients, connect inlets 1-3, or "
+                "use svf~ or lores~ for a filter by frequency",
+            )
+
+        if n_out and not out_count.get(box.id) and name not in _PROGRESS_OUTLETS:
             if any(_emits(box, i) == porttypes.SIGNAL for i in range(n_out)):
                 warn(W_SIGNAL_UNUSED, box, f"{name}'s signal output feeds nothing")
 

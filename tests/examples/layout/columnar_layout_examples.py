@@ -98,9 +98,14 @@ def create_multi_voice_patch():
     voice1_osc = p.add_textbox("cycle~ 220")
     voice2_osc = p.add_textbox("saw~ 330")
     voice3_osc = p.add_textbox("tri~ 440")
-    voice1_env = p.add_textbox("adsr~ 10 100 0.7 500")
-    voice2_env = p.add_textbox("adsr~ 5 50 0.5 300")
-    voice3_env = p.add_textbox("adsr~ 20 200 0.9 800")
+    voice1_env = p.add_textbox("adsr~ 10 100 0.7 500 @maxsustain 100")
+    voice2_env = p.add_textbox("adsr~ 5 50 0.5 300 @maxsustain 100")
+    voice3_env = p.add_textbox("adsr~ 20 200 0.9 800 @maxsustain 100")
+
+    # adsr~ starts on a non-zero number, not a bang; maxsustain releases it
+    gate1 = p.add_message("1")
+    gate2 = p.add_message("1")
+    gate3 = p.add_message("1")
 
     # Processing for each voice (*~ acts as a VCA driven by the envelope)
     voice1_amp = p.add_textbox("*~")
@@ -117,7 +122,8 @@ def create_multi_voice_patch():
 
     # Connect the three-voice patch
     # Voice 1 chain
-    p.add_line(metro1, voice1_env)  # trigger envelope
+    p.add_line(metro1, gate1)  # trigger envelope
+    p.add_line(gate1, voice1_env)
     p.add_line(freq1, voice1_osc)  # set oscillator frequency (left inlet)
     p.add_line(voice1_osc, voice1_amp)  # tone into amplitude VCA
     p.add_line(voice1_env, voice1_amp, inlet=1)  # envelope modulates amplitude
@@ -125,7 +131,8 @@ def create_multi_voice_patch():
     p.add_line(voice1_filter, final_mix)
 
     # Voice 2 chain
-    p.add_line(metro2, voice2_env)  # trigger envelope
+    p.add_line(metro2, gate2)  # trigger envelope
+    p.add_line(gate2, voice2_env)
     p.add_line(freq2, voice2_osc)  # set oscillator frequency (left inlet)
     p.add_line(voice2_osc, voice2_amp)  # tone into amplitude VCA
     p.add_line(voice2_env, voice2_amp, inlet=1)  # envelope modulates amplitude
@@ -133,7 +140,8 @@ def create_multi_voice_patch():
     p.add_line(voice2_filter, final_mix)
 
     # Voice 3 chain
-    p.add_line(metro3, voice3_env)  # trigger envelope
+    p.add_line(metro3, gate3)  # trigger envelope
+    p.add_line(gate3, voice3_env)
     p.add_line(freq3, voice3_osc)  # set oscillator frequency (left inlet)
     p.add_line(voice3_osc, voice3_amp)  # tone into amplitude VCA
     p.add_line(voice3_env, voice3_amp, inlet=1)  # envelope modulates amplitude
@@ -142,6 +150,7 @@ def create_multi_voice_patch():
 
     # Final output
     p.add_line(final_mix, dac)
+    p.add_line(final_mix, dac, inlet=1)
     p.add_line(final_mix, meter)
 
     # Organize into columns with horizontal replication where needed

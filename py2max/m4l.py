@@ -609,8 +609,9 @@ def add_to_presentation(
     int_rect = _to_int_rect(rect, context=f"{_object_name(box)} presentation_rect")
 
     # These are patcher-level attributes on the box dict.
-    box.presentation = 1  # type: ignore[attr-defined]
-    box.presentation_rect = int_rect  # type: ignore[attr-defined]
+    # plain Max box attributes, which Box does not declare
+    setattr(box, "presentation", 1)
+    setattr(box, "presentation_rect", int_rect)
     return box
 
 

@@ -43,6 +43,13 @@ class AbstractLayoutManager(ABC):
         """Return a position of a comment above the object"""
         ...
 
+    # Not abstract: a manager without them is left alone, as before.
+    def optimize_layout(self, *, align_ports: Optional[bool] = None) -> None:
+        """Arrange every object in the patch. The default does nothing."""
+
+    def place_params(self, direction: Optional[str] = None, gap: float = 8.0) -> None:
+        """Dock value/UI objects next to the object they drive. Default: nothing."""
+
 
 class AbstractBox(ABC):
     """Abstract base class for Box objects.

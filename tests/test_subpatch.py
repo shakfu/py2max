@@ -72,6 +72,62 @@ def test_subpatcher_ports_track_inner_inlet_outlet_objects():
     assert box["outlettype"] == ["", "", ""]
 
 
+def test_subpatcher_port_counts_before_save():
+    """Box-level reads agree with the saved file before any render."""
+    p = Patcher()
+    sbox = p.add_subpatcher("p ports")
+    for _ in range(2):
+        sbox.subpatcher.add_textbox("inlet")
+    for _ in range(3):
+        sbox.subpatcher.add_textbox("outlet")
+
+    assert (sbox.get_inlet_count(), sbox.get_outlet_count()) == (2, 3)
+    box = sbox.to_dict()["box"]
+    assert (box["numinlets"], box["numoutlets"]) == (2, 3)
+
+
+def test_numinlets_tracks_inner_ports_as_they_change():
+    sbox = Patcher().add_subpatcher("p voice")
+    sp = sbox.subpatcher
+    first = sp.add_textbox("inlet")
+    second = sp.add_textbox("inlet")
+    sp.add_textbox("outlet")
+    assert (sbox.numinlets, sbox.numoutlets) == (2, 1)
+
+    sp.remove_box(second)
+    assert sbox.numinlets == 1
+    sp.replace(first, "outlet")
+    assert sbox.numoutlets == 2
+
+
+def test_numinlets_tracks_a_supplied_patcher():
+    inner = Patcher()
+    for _ in range(3):
+        inner.add_textbox("inlet")
+    sbox = Patcher().add_subpatcher("p given", patcher=inner)
+    assert sbox.numinlets == 3
+    inner.add_textbox("inlet")
+    assert sbox.numinlets == 4
+
+
+def test_numinlets_tracks_a_loaded_subpatcher(tmp_path):
+    p = Patcher(tmp_path / "sub.maxpat")
+    sbox = p.add_subpatcher("p voice")
+    for _ in range(2):
+        sbox.subpatcher.add_textbox("inlet")
+    p.save()
+
+    loaded = Patcher.from_file(tmp_path / "sub.maxpat")._boxes[0]
+    assert loaded.numinlets == 2  # as saved
+    loaded.subpatcher.add_textbox("inlet")
+    assert loaded.numinlets == 3
+
+
+def test_empty_subpatcher_counts_match_its_saved_ports():
+    sbox = Patcher().add_subpatcher("p empty")
+    assert (sbox.get_inlet_count(), sbox.get_outlet_count()) == (1, 1)
+
+
 def test_empty_subpatcher_keeps_its_default_ports():
     """An empty subpatcher is a stub; do not zero its ports.
 

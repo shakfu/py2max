@@ -1,7 +1,7 @@
 """py2max: a pure python library to generate .maxpat patcher files.
 
 GENERATED FILE -- DO NOT EDIT BY HAND.
-py2max 0.6.0, generated from 2d926bf (working tree modified)
+py2max 0.7.0, generated from 5e59383 (working tree modified)
 Regenerate with: python scripts/build_single_file.py
 
 This is the single-file edition: the package's core object model, layout
@@ -23,7 +23,8 @@ basic usage:
     >>> gain = p.add_textbox('gain~')
     >>> dac = p.add_textbox('ezdac~')
     >>> p.add_line(osc1, gain)
-    >>> p.add_line(gain, dac)
+    >>> p.add_line(gain, dac)  # left
+    >>> p.add_line(gain, dac, inlet=1)  # right
     >>> p.save()
 
 """
@@ -54,6 +55,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from typing import (
+    Collection,
     TYPE_CHECKING,
     Any,
     Callable,
@@ -72,6 +74,7 @@ from typing import (
 from typing import Set
 from typing import NamedTuple
 from typing import Sequence, TypedDict
+from typing import Generator
 from typing import Mapping
 
 
@@ -546,7 +549,9 @@ class CustomFormatter(logging.Formatter):
                 record.relativeCreated / 1000, datetime.timezone.utc
             )
         else:
-            duration = datetime.datetime.utcfromtimestamp(record.relativeCreated / 1000)
+            duration = datetime.datetime.fromtimestamp(
+                record.relativeCreated / 1000, datetime.timezone.utc
+            )
         record.delta = duration.strftime("%H:%M:%S")
         formatter = logging.Formatter(log_fmt)
         return formatter.format(record)
@@ -731,7 +736,7 @@ def log_warning_once(logger: logging.Logger, key: str, message: str) -> None:
 @contextlib.contextmanager
 def log_operation(
     logger: logging.Logger, operation: str, **kwargs: Any
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Context manager for logging operations with timing and error handling.
 
     Logs operation start, completion time, and any errors that occur.
@@ -2987,6 +2992,13 @@ class AbstractLayoutManager(ABC):
     def above(self, rect: Rect) -> Rect:
         """Return a position of a comment above the object"""
         ...
+
+    # Not abstract: a manager without them is left alone, as before.
+    def optimize_layout(self, *, align_ports: Optional[bool] = None) -> None:
+        """Arrange every object in the patch. The default does nothing."""
+
+    def place_params(self, direction: Optional[str] = None, gap: float = 8.0) -> None:
+        """Dock value/UI objects next to the object they drive. Default: nothing."""
 
 
 class AbstractBox(ABC):
@@ -5369,6 +5381,10 @@ class Box(AbstractBox):
 
         self._kwds = self._remove_none_entries(kwds)
         self._patcher: Optional["Patcher"] = self._kwds.pop("patcher", None)
+        if self._patcher is not None:
+            # the nested patcher updates this box's port counts as it changes
+            self._patcher._owner_box = self
+            self._sync_subpatcher_ports()
         # py2max-only, so never written to the file; Max has no such attribute
         self._pinned = bool(self._kwds.pop("pinned", False))
 
@@ -5407,7 +5423,7 @@ class Box(AbstractBox):
         under ptpython (which provides it). Fall back to plain repr otherwise.
         """
         try:
-            from prompt_toolkit.formatted_text import HTML  # type: ignore[import-not-found]
+            from prompt_toolkit.formatted_text import HTML
         except ImportError:
             return repr(self)
 
@@ -5418,10 +5434,7 @@ class Box(AbstractBox):
 
         # Get position
         rect = self.patching_rect
-        if rect:
-            pos = f"[{rect.x:.0f}, {rect.y:.0f}]"
-        else:
-            pos = "[?, ?]"
+        pos = f"[{rect.x:.0f}, {rect.y:.0f}]"
 
         # Build colored representation
         if text:
@@ -5493,6 +5506,7 @@ class Box(AbstractBox):
             # Lazy import to avoid circular dependency
 
             box._patcher = Patcher.from_dict(getattr(box, "patcher"))
+            box._patcher._owner_box = box  # counts stay as Max saved them
         return box
 
     @property
@@ -5611,6 +5625,9 @@ class Box(AbstractBox):
             Number of inlets or None if unknown.
         """
 
+        sub = self._subpatcher_port_count(0)
+        if sub is not None:
+            return sub
         object_name = self._get_object_name()
         return get_inlet_count(object_name)
 
@@ -5621,8 +5638,22 @@ class Box(AbstractBox):
             Number of outlets or None if unknown.
         """
 
+        sub = self._subpatcher_port_count(1)
+        if sub is not None:
+            return sub
         object_name = self._get_object_name()
         return get_outlet_count(object_name)
+
+    def _subpatcher_port_count(self, side: int) -> Optional[int]:
+        """Inlets (``side`` 0) or outlets (1) of a ``p`` subpatcher, else None.
+
+        Its nested patcher keeps the declared counts current, while maxref only
+        knows the default for ``p``.
+        """
+        child = self._patcher
+        if child is None or getattr(child, "classnamespace", "box") != "box":
+            return None  # gen~ and rnbo~ keep their maxref counts
+        return int(self.numoutlets if side else self.numinlets)
 
     def get_inlet_types(self) -> List[str]:
         """Get the inlet types for this object from maxref data
@@ -6145,9 +6176,16 @@ class BoxFactoryMixin(AbstractPatcher):
         self._node_ids.append(box.id)
         self._objects[box.id] = box
         self._boxes.append(box)
+        self._sync_owner_ports()
         if comment:
             self.add_associated_comment(box, comment, comment_pos)
         return box
+
+    def _sync_owner_ports(self) -> None:
+        """Keep the box holding this patcher at its inlet/outlet counts."""
+        owner = getattr(self, "_owner_box", None)
+        if owner is not None:
+            owner._sync_subpatcher_ports()
 
     def _clear_of_boxes(
         self,
@@ -6197,7 +6235,7 @@ class BoxFactoryMixin(AbstractPatcher):
         return Rect(x, y, w, h)
 
     def add_associated_comment(
-        self, box: "Box", comment: str, comment_pos: Optional[str] = None
+        self, box: AbstractBox, comment: str, comment_pos: Optional[str] = None
     ) -> None:
         """Store a comment association to be processed later during layout optimization or save.
 
@@ -6244,14 +6282,55 @@ class BoxFactoryMixin(AbstractPatcher):
         self._pending_comments.clear()
 
     def _comment_rect(
-        self, owner: AbstractBox, size: tuple[float, float], comment_pos: Optional[str]
+        self,
+        owner: AbstractBox,
+        size: tuple[float, float],
+        comment_pos: Optional[str],
+        ignore: Collection[AbstractBox] = (),
     ) -> Rect:
-        """Where a comment of ``size`` goes beside ``owner``."""
-        place = getattr(self._layout_mgr, comment_pos or "above")
-        return cast(Rect, place(Rect(*owner.patching_rect[:4]), size))
+        """Where a comment of ``size`` goes beside ``owner``.
+
+        ``comment_pos`` (default above) is tried first, then above, right and
+        below; the first spot on the canvas and clear of every other box wins.
+        Layout rows can sit closer than a label is tall, so the preferred side
+        is often taken. If no side is free, ``comment_pos`` is used anyway.
+        Boxes in ``ignore`` (comments about to move) are not obstacles.
+        """
+
+        sides = [comment_pos or "above"]
+        sides += [s for s in ("above", "right", "below") if s not in sides]
+        others = [
+            b.patching_rect
+            for b in self._boxes
+            if b is not owner and not any(b is i for i in ignore)
+        ]
+        width, height = self.rect[2], self.rect[3]
+        rects = [
+            cast(
+                Rect,
+                getattr(self._layout_mgr, side)(Rect(*owner.patching_rect[:4]), size),
+            )
+            for side in sides
+        ]
+        for rect in rects:
+            if (
+                rect.x >= 0
+                and rect.y >= 0
+                and rect.x + rect.w <= width
+                and rect.y + rect.h <= height
+            ):
+                if not any(_overlaps(rect, Rect(*o[:4]), 0) for o in others):
+                    return rect
+        return rects[0]
 
     def _place_owned_comments(self) -> None:
         """Put each associated comment back beside its owner after a layout."""
+        # not yet placed: their old spots are stale, so they are no obstacle
+        moving = [
+            self._objects[c]
+            for c in self._comment_owner
+            if c in self._objects and not getattr(self._objects[c], "pinned", False)
+        ]
         for comment_id, (box_id, comment_pos) in list(self._comment_owner.items()):
             comment = self._objects.get(comment_id)
             owner = self._objects.get(box_id)
@@ -6261,7 +6340,8 @@ class BoxFactoryMixin(AbstractPatcher):
             if getattr(comment, "pinned", False):
                 continue
             size = (comment.patching_rect[2], comment.patching_rect[3])
-            comment.patching_rect = self._comment_rect(owner, size, comment_pos)
+            comment.patching_rect = self._comment_rect(owner, size, comment_pos, moving)
+            moving.remove(comment)
 
     def add_patchline_by_index(
         self, src_id: str, dst_id: str, dst_inlet: int = 0, src_outlet: int = 0
@@ -6470,7 +6550,8 @@ class BoxFactoryMixin(AbstractPatcher):
             numinlets = ref_in if numinlets is None else numinlets
             numoutlets = ref_out if numoutlets is None else numoutlets
 
-        kwds = self._textbox_helper(_maxclass, kwds)
+        # a plain dict: the box takes keys TextboxProps leaves out (text)
+        box_kwds: Dict[str, Any] = dict(self._textbox_helper(_maxclass, kwds))
 
         auto_rect = patching_rect is None
         # get_pos() only for a layout-placed box: it advances the grid and
@@ -6503,9 +6584,9 @@ class BoxFactoryMixin(AbstractPatcher):
 
         maxclass = maxclass or "newobj"
         if maxclass in ("message", "comment"):
-            kwds["text"] = " ".join(tail)  # type: ignore[typeddict-unknown-key]
+            box_kwds["text"] = " ".join(tail)
         elif maxclass == "newobj":
-            kwds["text"] = text  # type: ignore[typeddict-unknown-key]
+            box_kwds["text"] = text
         elif tail:
             # UI boxes store state as box attributes; explicit kwds win
             positional, attrs = parse_attr_args(tail)
@@ -6524,18 +6605,18 @@ class BoxFactoryMixin(AbstractPatcher):
                         UserWarning,
                         stacklevel=2,
                     )
-            kwds = {**attrs, **kwds}  # type: ignore[typeddict-item]
+            box_kwds = {**attrs, **box_kwds}
 
         if auto_rect and _maxclass in ("codebox", "codebox~") and isinstance(code, str):
-            w, h = _codebox_size(code, kwds.get("fontsize") or 12.0)
+            w, h = _codebox_size(code, box_kwds.get("fontsize") or 12.0)
             patching_rect = Rect(patching_rect[0], patching_rect[1], w, h)
 
         if auto_rect and maxclass in ("newobj", "message"):
             patching_rect = self._fit_text_width(
                 patching_rect,
-                cast(str, kwds["text"]),  # type: ignore[typeddict-item]
+                cast(str, box_kwds["text"]),
                 max(numinlets or 1, numoutlets),
-                kwds.get("fontsize"),
+                box_kwds.get("fontsize"),
             )
 
         return self.add_box(
@@ -6546,7 +6627,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 numoutlets=numoutlets,
                 outlettype=outlettype,
                 patching_rect=patching_rect,
-                **kwds,
+                **box_kwds,
             ),
             comment,
             comment_pos,
@@ -7262,7 +7343,8 @@ class BoxFactoryMixin(AbstractPatcher):
     @staticmethod
     def _as_box_id(box: "Union[Box, str]") -> str:
         """Resolve a Box or id string to its id."""
-        return box.id if isinstance(box, Box) else box  # type: ignore[return-value]
+        # an id-less box resolves to "", which matches nothing
+        return (box.id or "") if isinstance(box, Box) else box
 
     def remove_line(self, line: "Patchline") -> None:
         """Remove a specific patchline connection from the patcher."""
@@ -7326,6 +7408,7 @@ class BoxFactoryMixin(AbstractPatcher):
             pc for pc in self._pending_comments if pc[0] != box_id
         ]
         self._auto_slots.pop(box_id, None)
+        self._sync_owner_ports()
         # its comments stay, as ordinary comments; a removed comment drops out
         self._comment_owner = {
             cid: owner
@@ -7413,6 +7496,7 @@ class BoxFactoryMixin(AbstractPatcher):
             del self._objects[old_id]
         self._boxes.remove(new_box)  # drop the end-appended copy
         self._boxes[box_idx] = new_box  # overwrite old_box in its slot
+        self._sync_owner_ports()  # old_box was counted until now
         if node_idx is not None:
             # drop the end-appended entry, then take old's place
             last = len(self._node_ids) - 1 - self._node_ids[::-1].index(new_id)
@@ -7652,11 +7736,13 @@ class BoxFactoryMixin(AbstractPatcher):
         **kwds: Any,
     ) -> "Box":
         """Add a coll object with option to pre-populate from a py dictionary."""
-        extra = {"saved_object_attributes": {"embed": embed, "precision": 6}}
+        extra: Dict[str, Any] = {
+            "saved_object_attributes": {"embed": embed, "precision": 6}
+        }
         if dictionary:
             extra["coll_data"] = {
                 "count": len(dictionary.keys()),
-                "data": [{"key": k, "value": v} for k, v in dictionary.items()],  # type: ignore
+                "data": [{"key": k, "value": v} for k, v in dictionary.items()],
             }
         _with_defaults(kwds, extra)
         return self.add_box(
@@ -10361,6 +10447,8 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         )
         self._path = path
         self._parent = parent
+        # the subpatcher box holding this patcher, if any (see Box.__init__)
+        self._owner_box: Optional["Box"] = None
         self._node_ids: list[str] = []  # ids by order of creation
         self._objects: dict[str, AbstractBox] = {}  # dict of objects by id
         self._boxes: list[AbstractBox] = []  # store child objects (boxes, etc.)
@@ -11036,11 +11124,10 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
             self._boxes = [b for b in self._boxes if b.id not in owned]
             self._objects = {k: v for k, v in self._objects.items() if k not in owned}
         try:
-            if hasattr(self._layout_mgr, "optimize_layout"):
-                self._layout_mgr.optimize_layout(align_ports=align_ports)
+            self._layout_mgr.optimize_layout(align_ports=align_ports)
 
             # Dock value/UI params next to the object they drive (opt-in).
-            if self._param_placement and hasattr(self._layout_mgr, "place_params"):
+            if self._param_placement:
                 self._layout_mgr.place_params()
         finally:
             self._boxes, self._objects = saved
@@ -11127,6 +11214,8 @@ W_SIGNAL_UNUSED = "W-SIGNAL-UNUSED"
 W_BANG_IGNORED = "W-BANG-IGNORED"
 W_BANG_REPEATS = "W-BANG-REPEATS"
 W_METRO_INTERVAL = "W-METRO-INTERVAL"
+W_ADSR_NO_GATE = "W-ADSR-NO-GATE"
+W_BIQUAD_ZERO = "W-BIQUAD-ZERO"
 
 #: one-line description per code (``py2max validate --list-rules``)
 RULES = {
@@ -11146,6 +11235,8 @@ RULES = {
     W_BANG_IGNORED: "a bang into an inlet that does nothing with it",
     W_BANG_REPEATS: "only bangs reach an arithmetic object: its output never changes",
     W_METRO_INTERVAL: "a number box into metro's on/off inlet, not its interval",
+    W_ADSR_NO_GATE: "adsr~ output is used but nothing reaches its gate inlet",
+    W_BIQUAD_ZERO: "biquad~ feed-forward coefficients a0, a1, a2 are all 0: silence",
 }
 
 
@@ -11186,6 +11277,8 @@ def _port(pair: Any, idx: int) -> int:
     return int(pair[idx]) if len(pair) > idx else 0
 
 
+#: recorders whose signal outlet reports progress (elapsed ms, sync), not audio
+_PROGRESS_OUTLETS = {"sfrecord~", "record~"}
 # arithmetic objects: a bang into the left inlet re-sends the stored result
 _ARITHMETIC = frozenset(
     "+ - * / % !- !/ pow min max & | << >> == != > < >= <= && ||".split()
@@ -11211,6 +11304,20 @@ def _emits(box: Any, outlet: int) -> str:
     if name in ("sel", "select") and outlet < len(args):
         return porttypes.BANG
     return porttypes.outlet_emits(name, outlet)
+
+
+def _biquad_silent(args: List[str]) -> bool:
+    """True if biquad~ arguments leave a0, a1 and a2 at 0 (missing ones are 0)."""
+    coeffs_text = []
+    for a in args[:3]:
+        if a.startswith("@"):  # attributes follow the arguments
+            break
+        coeffs_text.append(a)
+    try:
+        coeffs = [float(a) for a in coeffs_text]
+    except ValueError:
+        return False  # not plain numbers: cannot tell
+    return not any(coeffs)
 
 
 def _lint_semantics(
@@ -11248,7 +11355,7 @@ def _lint_semantics(
                     f"connect the source to the {other} inlet too",
                 )
 
-        args = (getattr(box, "text", "") or "").split()[1:]
+        args: List[str] = str(getattr(box, "text", "") or "").split()[1:]
         if name == "*~" and not args and inlets.get(0) and not inlets.get(1):
             warn(
                 W_ZERO_GAIN,
@@ -11257,7 +11364,30 @@ def _lint_semantics(
                 "multiplies by 0; give it an argument or connect inlet 1",
             )
 
-        if n_out and not out_count.get(box.id):
+        if name == "adsr~" and out_count.get(box.id) and not inlets.get(0):
+            warn(
+                W_ADSR_NO_GATE,
+                box,
+                "nothing reaches adsr~'s gate inlet, so its output stays 0; "
+                "send a non-zero number to start it and 0 to release it",
+            )
+
+        if (
+            name == "biquad~"
+            and inlets.get(0)
+            and all(_emits(s, o) == porttypes.SIGNAL for s, o in inlets[0])
+            and not any(inlets.get(i) for i in (1, 2, 3))
+            and _biquad_silent(args)
+        ):
+            warn(
+                W_BIQUAD_ZERO,
+                box,
+                "biquad~ coefficients a0, a1 and a2 are 0 (the default), so it "
+                "outputs silence; give 5 coefficients, connect inlets 1-3, or "
+                "use svf~ or lores~ for a filter by frequency",
+            )
+
+        if n_out and not out_count.get(box.id) and name not in _PROGRESS_OUTLETS:
             if any(_emits(box, i) == porttypes.SIGNAL for i in range(n_out)):
                 warn(W_SIGNAL_UNUSED, box, f"{name}'s signal output feeds nothing")
 
@@ -12008,8 +12138,9 @@ def add_to_presentation(
     int_rect = _to_int_rect(rect, context=f"{_object_name(box)} presentation_rect")
 
     # These are patcher-level attributes on the box dict.
-    box.presentation = 1  # type: ignore[attr-defined]
-    box.presentation_rect = int_rect  # type: ignore[attr-defined]
+    # plain Max box attributes, which Box does not declare
+    setattr(box, "presentation", 1)
+    setattr(box, "presentation_rect", int_rect)
     return box
 
 
@@ -12204,18 +12335,20 @@ def _outlet_types(box: AbstractBox) -> List[str]:
     ot = getattr(box, "outlettype", None)
     if isinstance(ot, (list, tuple)) and ot:
         return [str(t) for t in ot]
-    if hasattr(box, "get_outlet_types"):
+    get_types = getattr(box, "get_outlet_types", None)
+    if callable(get_types):
         try:
-            return [str(t) for t in (box.get_outlet_types() or [])]
+            return [str(t) for t in (get_types() or [])]
         except Exception:
             return []
     return []
 
 
 def _inlet_types(box: AbstractBox) -> List[str]:
-    if hasattr(box, "get_inlet_types"):
+    get_types = getattr(box, "get_inlet_types", None)
+    if callable(get_types):
         try:
-            return [str(t) for t in (box.get_inlet_types() or [])]
+            return [str(t) for t in (get_types() or [])]
         except Exception:
             return []
     return []
@@ -12238,9 +12371,10 @@ def _inlet_count(box: AbstractBox) -> int:
     n = getattr(box, "numinlets", None)
     if n is not None:
         return int(n)
-    if hasattr(box, "get_inlet_count"):
+    get_count = getattr(box, "get_inlet_count", None)
+    if callable(get_count):
         try:
-            return int(box.get_inlet_count() or 0)
+            return int(get_count() or 0)
         except Exception:
             pass
     return int(getattr(box, "_inlet_count", 0) or 0)
@@ -12251,9 +12385,10 @@ def _outlet_count(box: AbstractBox) -> int:
     n = getattr(box, "numoutlets", None)
     if n is not None:
         return int(n)
-    if hasattr(box, "get_outlet_count"):
+    get_count = getattr(box, "get_outlet_count", None)
+    if callable(get_count):
         try:
-            return int(box.get_outlet_count() or 0)
+            return int(get_count() or 0)
         except Exception:
             pass
     return int(getattr(box, "_outlet_count", 0) or 0)

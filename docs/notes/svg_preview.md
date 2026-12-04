@@ -51,14 +51,15 @@ from py2max import Patcher, export_svg
 
 # Create a patch
 p = Patcher('synth.maxpat', layout='grid')
-metro = p.add_textbox('metro 500')
+freq = p.add_floatbox()  # sets the oscillator frequency
 osc = p.add_textbox('cycle~ 440')
 gain = p.add_textbox('gain~ 0.5')
 dac = p.add_textbox('ezdac~')
 
-p.add_line(metro, osc)
+p.add_line(freq, osc)
 p.add_line(osc, gain)
 p.add_line(gain, dac)
+p.add_line(gain, dac, inlet=1)
 p.optimize_layout()
 p.save()
 

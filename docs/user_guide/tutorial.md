@@ -47,6 +47,7 @@ output = p.add_textbox('ezdac~')
 p.add_line(mixer, master_mult)
 p.add_line(master_vol, master_mult, outlet=0, inlet=1)
 p.add_line(master_mult, output)
+p.add_line(master_mult, output, inlet=1)
 
 # Optimize layout
 p.optimize_layout()
@@ -328,6 +329,7 @@ output = main.add_textbox('dac~')
 
 main.add_line(osc, voice)
 main.add_line(voice, output)
+main.add_line(voice, output, inlet=1)
 ```
 
 ### Working with Data

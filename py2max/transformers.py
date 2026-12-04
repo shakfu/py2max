@@ -54,7 +54,7 @@ def set_flow_direction(direction: str) -> Transformer:
     def _transform(patcher: Patcher) -> Patcher:
         patcher._flow_direction = direction
         if hasattr(patcher._layout_mgr, "flow_direction"):
-            patcher._layout_mgr.flow_direction = direction
+            setattr(patcher._layout_mgr, "flow_direction", direction)
         return patcher
 
     return _transform
@@ -66,7 +66,7 @@ def add_comment_transform(comment: str, pos: str = "above") -> Transformer:
     def _transform(patcher: Patcher) -> Patcher:
         for box in list(patcher._boxes):
             if box.id:
-                patcher.add_associated_comment(box, comment, comment_pos=pos)  # type: ignore[arg-type]
+                patcher.add_associated_comment(box, comment, comment_pos=pos)
         patcher._process_pending_comments()
         return patcher
 

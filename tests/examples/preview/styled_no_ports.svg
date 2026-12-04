@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="28.0 28.0 388.0 62.0" width="388.0" height="62.0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="28.0 28.0 106.0 206.0" width="106.0" height="206.0">
 
 <defs>
   <style>
@@ -7,16 +7,22 @@
   </style>
 </defs>
 
-<text x="222.0" y="48.0" font-family="Monaco, Courier, monospace" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">Without Ports</text>
+<rect x="28.0" y="28.0" width="106.0" height="206.0" fill="#cfcfcf" />
+
+<text x="81.0" y="48.0" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#1a1a1a" text-anchor="middle">Without Ports</text>
 
 <!-- Patchlines -->
+<line x1="66.65" y1="142.0" x2="64.95" y2="192.0" stroke="#5a5a5a" stroke-width="1.2" stroke-linecap="round" />
 
 <!-- Boxes -->
-<rect x="48.0" y="48.0" width="66.0" height="22.0" fill="#ffffd0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="53.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">This is a comment - should be yellow</text>
-<rect x="192.0" y="48.0" width="66.0" height="22.0" fill="#e0e0e0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="197.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">bang</text>
-<rect x="336.0" y="48.0" width="60.0" height="22.0" fill="#f0f0f0" stroke="#333333" stroke-width="1" rx="2" />
-<text x="341.0" y="63.0" font-family="Monaco, Courier, monospace" font-size="12" fill="#000000">cycle~ 440</text>
+<rect x="48.0" y="48.0" width="66.0" height="68" fill="#ffffd0" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="53.0" y="64.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">This is a</text>
+<text x="53.0" y="79.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">comment</text>
+<text x="53.0" y="94.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">- should</text>
+<text x="53.0" y="109.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">be yellow</text>
+<path d="M 48.0 120.0 L 77.3 120.0 L 85.3 131.0 L 77.3 142.0 L 48.0 142.0 Z" fill="#dcdcdc" stroke="#8c8c8c" stroke-width="1" />
+<text x="53.0" y="135.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">bang</text>
+<rect x="48.0" y="192.0" width="33.9" height="22.0" fill="#e2e2e2" stroke="#8c8c8c" stroke-width="1" rx="2" />
+<text x="53.0" y="207.0" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1a1a1a">print</text>
 
 </svg>

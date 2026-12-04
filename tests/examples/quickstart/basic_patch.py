@@ -29,7 +29,8 @@ def create_basic_patch():
 
     # Connect the objects
     p.add_line(osc, gain)  # oscillator -> gain
-    p.add_line(gain, dac)  # gain -> output
+    p.add_line(gain, dac)  # gain -> left channel
+    p.add_line(gain, dac, inlet=1)  # gain -> right channel
 
     # Save the patch
     p.save()

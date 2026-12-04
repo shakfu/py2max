@@ -50,8 +50,8 @@
                 "box": {
                     "id": "obj-1",
                     "maxclass": "comment",
-                    "numinlets": 0,
-                    "numoutlets": 1,
+                    "numinlets": 1,
+                    "numoutlets": 0,
                     "patching_rect": [
                         48.0,
                         48.0,
@@ -68,9 +68,9 @@
                     "numinlets": 2,
                     "numoutlets": 1,
                     "patching_rect": [
-                        192.0,
                         48.0,
-                        66.0,
+                        120.0,
+                        37.3,
                         22.0
                     ],
                     "text": "bang",
@@ -83,22 +83,34 @@
                 "box": {
                     "id": "obj-3",
                     "maxclass": "newobj",
-                    "numinlets": 2,
-                    "numoutlets": 1,
+                    "numinlets": 1,
+                    "numoutlets": 0,
                     "patching_rect": [
-                        336.0,
                         48.0,
-                        60.0,
+                        192.0,
+                        33.9,
                         22.0
                     ],
-                    "text": "cycle~ 440",
-                    "outlettype": [
-                        "signal"
-                    ]
+                    "outlettype": [],
+                    "text": "print"
                 }
             }
         ],
-        "lines": [],
+        "lines": [
+            {
+                "patchline": {
+                    "source": [
+                        "obj-2",
+                        0
+                    ],
+                    "destination": [
+                        "obj-3",
+                        0
+                    ],
+                    "order": 0
+                }
+            }
+        ],
         "dependency_cache": [],
         "autosave": 0
     }

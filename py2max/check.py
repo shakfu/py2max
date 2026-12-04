@@ -3,8 +3,8 @@
 A ``.maxpat``/``.maxhelp``/``.amxd`` file is loaded and linted. A ``.py``
 script is run with ``save()``/``save_as()`` stubbed out, so it writes nothing,
 and every patch it built is linted. Each box and cord records the script line
-that made it, so findings point at the code to change. A ``# noqa`` or
-``# noqa: CODE[, CODE]`` comment on that line suppresses them.
+that made it, so findings point at the code to change. A ``# py2max: noqa``
+or ``# py2max: noqa: CODE[, CODE]`` comment on that line suppresses them.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Generator, Iterable, List, Optional, Sequence, Tuple
 from unittest import mock
 
 from .lint import ERROR, RULES as LINT_RULES, Finding
@@ -29,7 +29,9 @@ E_SCRIPT = "E-SCRIPT"
 RULES = {**LINT_RULES, E_SCRIPT: "the script raised or exited non-zero"}
 
 PATCH_SUFFIXES = (".maxpat", ".maxhelp", ".amxd")
-_NOQA = re.compile(r"#\s*noqa(?::\s*(?P<codes>[\w\-, ]+))?", re.IGNORECASE)
+# prefixed with "py2max:", as ruff prefixes its file-level directive: ruff
+# claims the unprefixed form and rejects W-DAC-MONO as one of its codes
+_NOQA = re.compile(r"#\s*py2max:\s*noqa(?::\s*(?P<codes>[\w\-, ]+))?", re.IGNORECASE)
 
 
 @dataclass
@@ -69,7 +71,7 @@ def _script_line(script: Path) -> Optional[Tuple[str, int]]:
 
 
 @contextlib.contextmanager
-def _instrumented(script: Path) -> Iterator[List[Any]]:
+def _instrumented(script: Path) -> Generator[List[Any], None, None]:
     """Record root patchers, tag boxes and cords with their script line, and
     stop the script writing files. Yields the list of root patchers."""
     from .core.factory import BoxFactoryMixin
@@ -127,7 +129,10 @@ def _run_script(script: Path) -> Tuple[List[Any], List[Finding]]:
     tmp = tempfile.TemporaryDirectory(prefix="py2max-validate-")
     os.chdir(tmp.name)
     try:
-        with _instrumented(script) as roots, contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.ExitStack() as stack:
+            roots = stack.enter_context(_instrumented(script))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
             try:
                 runpy.run_path(str(script), run_name="__main__")
             except SystemExit as exc:
@@ -158,7 +163,7 @@ def _run_script(script: Path) -> Tuple[List[Any], List[Finding]]:
 
 
 def _suppressed(report: Report, lines: Sequence[str]) -> bool:
-    """True if the reported line carries a ``# noqa`` covering its code."""
+    """True if the reported line carries a ``# py2max: noqa`` covering its code."""
     n = report.line
     if not n or n > len(lines):
         return False

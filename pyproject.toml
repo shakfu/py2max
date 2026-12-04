@@ -7,7 +7,7 @@ authors = [
 maintainers = [
     { name = "Shakeeb Alireza", email = "shakfu@users.noreply.github.com" }
 ]
-version = "0.6.0"
+version = "0.7.0"
 readme = "README.md"
 requires-python = ">=3.9"
 keywords = ["Max", "maxpat", "offline"]
@@ -26,6 +26,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Operating System :: OS Independent",
     "Typing :: Typed",
 ]
@@ -97,6 +98,20 @@ strict = true
 module = ["graph_layout.*", "ogdf", "ogdf.*", "hola_graph.*", "numpy", "numpy.*"]
 follow_imports = "skip"
 ignore_missing_imports = true
+
+# Optional imports, guarded by try/except. prompt_toolkit is only present
+# under ptpython (Box.__pt_repr__); yaml (cli) ships no stubs, which mypy
+# reports as import-untyped rather than a missing import.
+[[tool.mypy.overrides]]
+module = ["prompt_toolkit.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["py2max.cli"]
+disable_error_code = ["import-untyped"]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["prompt_toolkit.**"]
 
 
 [tool.pytest.ini_options]

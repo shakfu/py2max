@@ -38,7 +38,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Generator, Optional
 
 # ----------------------------------------------------------------------------
 # env helpers
@@ -155,7 +155,9 @@ class CustomFormatter(logging.Formatter):
                 record.relativeCreated / 1000, datetime.timezone.utc
             )
         else:
-            duration = datetime.datetime.utcfromtimestamp(record.relativeCreated / 1000)
+            duration = datetime.datetime.fromtimestamp(
+                record.relativeCreated / 1000, datetime.timezone.utc
+            )
         record.delta = duration.strftime("%H:%M:%S")
         formatter = logging.Formatter(log_fmt)
         return formatter.format(record)
@@ -340,7 +342,7 @@ def log_warning_once(logger: logging.Logger, key: str, message: str) -> None:
 @contextlib.contextmanager
 def log_operation(
     logger: logging.Logger, operation: str, **kwargs: Any
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Context manager for logging operations with timing and error handling.
 
     Logs operation start, completion time, and any errors that occur.

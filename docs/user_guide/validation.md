@@ -63,6 +63,8 @@ Each result is a `Finding`:
 | `W-BANG-IGNORED` | a bang reaches an inlet that ignores it (`adsr~` starts on a number, not a bang) |
 | `W-BANG-REPEATS` | only bangs reach an arithmetic object's left inlet, so it re-sends the same result |
 | `W-METRO-INTERVAL` | a number box drives `metro`'s on/off inlet; the interval goes in the right inlet |
+| `W-ADSR-NO-GATE` | an `adsr~` output is used, but nothing reaches its gate inlet, so it stays at 0 |
+| `W-BIQUAD-ZERO` | a signal goes through a `biquad~` whose a0, a1 and a2 are 0 (the default with no arguments): silence. A list into inlet 0 or a cord into inlets 1-3 sets them, and turns the rule off |
 
 The `W-` rules from `W-DAC-MONO` down catch patches that are valid but silent or stuck. Each one silenced a real example patch.
 
@@ -145,7 +147,7 @@ build_synth.py:9: E-BAD-CONNECTION cannot connect bang outlet 0 of 'metro' to in
 Found 2 problem(s): 1 error(s), 1 warning(s).
 ```
 
-A script runs with `save()` and `save_as()` disabled, in a temporary working directory, so it writes no patch. A finding is reported at the script line that created the box or cord. To accept one, put `# noqa: CODE` (or a bare `# noqa`) on that line. `--select` and `--ignore` take code prefixes: `W-DAC` matches `W-DAC-MONO`, `E` every error. In a directory, a `.py` file is run only if it mentions `py2max`.
+A script runs with `save()` and `save_as()` disabled, in a temporary working directory, so it writes no patch. A finding is reported at the script line that created the box or cord. To accept one, put `# py2max: noqa: CODE` (or a bare `# py2max: noqa`) on that line. The prefix keeps ruff from reading it as one of its own codes. `--select` and `--ignore` take code prefixes: `W-DAC` matches `W-DAC-MONO`, `E` every error. In a directory, a `.py` file is run only if it mentions `py2max`.
 
 Validating a script runs it. Only validate scripts you would run anyway.
 

@@ -21,13 +21,21 @@ sub = voice.subpatcher
 # Add objects to subpatcher; inlet/outlet carry signals too
 inlet = sub.add_textbox('inlet')
 filter_obj = sub.add_textbox('lores~ 1000 0.5')
-env = sub.add_textbox('adsr~ 10 100 0.3 500')
+# adsr~ starts on a non-zero number, not a bang; maxsustain releases it.
+# A bang starts metro, so loadbang starts the clock when the patch opens.
+clock_on = sub.add_textbox('loadbang')
+clock = sub.add_textbox('metro 500')
+gate = sub.add_message('1')
+env = sub.add_textbox('adsr~ 10 100 0.3 500 @maxsustain 100')
 vca = sub.add_textbox('*~')
 outlet = sub.add_textbox('outlet')
 
 # Connect subpatcher internals
 sub.add_line(inlet, filter_obj)
 sub.add_line(filter_obj, vca)
+sub.add_line(clock_on, clock)
+sub.add_line(clock, gate)
+sub.add_line(gate, env)
 sub.add_line(env, vca, outlet=0, inlet=1)
 sub.add_line(vca, outlet)
 
@@ -37,6 +45,7 @@ output = main.add_textbox('dac~')
 
 main.add_line(osc, voice)
 main.add_line(voice, output)
+main.add_line(voice, output, inlet=1)
 
 main.save()
 ```
@@ -73,6 +82,7 @@ synth.add_line(mixer, synth_out)
 
 output = main.add_textbox('dac~')
 main.add_line(synth_box, output)
+main.add_line(synth_box, output, inlet=1)
 ```
 
 ### Encapsulating a Selection
@@ -88,6 +98,7 @@ dac = p.add_textbox('ezdac~')
 p.add_line(freq, osc)
 p.add_line(osc, gain)
 p.add_line(gain, dac)
+p.add_line(gain, dac, inlet=1)
 
 # Wrap the middle pair; the boundary wires become an inlet and an outlet.
 sub_box = p.encapsulate([osc, gain], text='p dsp')
@@ -305,6 +316,7 @@ p.add_line(feedback_mult, input_mix, outlet=0, inlet=1)  # Feedback
 # Output
 output = p.add_textbox('dac~')
 p.add_line(tapout, output)
+p.add_line(tapout, output, inlet=1)
 
 p.save()
 ```
@@ -438,6 +450,7 @@ def create_robust_patch(filename):
             logger.info("Connected oscillator to gain")
 
             p.add_line(gain, output)
+            p.add_line(gain, output, inlet=1)
             logger.info("Connected gain to output")
 
             # Validate object capabilities
@@ -528,15 +541,21 @@ def create_large_patch_efficiently():
                cluster_connected=False,  # Faster for 100+ objects
                validate_connections=False)  # Skip validation for speed
 
-    # Batch object creation
-    objects = []
-    for i in range(200):
-        obj = p.add_textbox(f'cycle~ {220 + i}')
-        objects.append(obj)
+    # Batch object creation: 100 quiet voices, 200 objects in all
+    voices = []
+    for i in range(100):
+        osc = p.add_textbox(f'cycle~ {220 + i}')
+        level = p.add_textbox('*~ 0.005')
+        voices.append((osc, level))
 
-    # Batch connection creation
-    for i in range(0, len(objects) - 1, 2):
-        p.add_line(objects[i], objects[i + 1])
+    # Batch connection creation: each voice into one mixer, then stereo out
+    mix = p.add_textbox('+~')
+    dac = p.add_textbox('dac~')
+    for osc, level in voices:
+        p.add_line(osc, level)
+        p.add_line(level, mix)
+    p.add_line(mix, dac)
+    p.add_line(mix, dac, inlet=1)
 
     # Single layout optimization at the end
     p.optimize_layout()
@@ -554,9 +573,10 @@ def process_many_patches(patch_configs):
         # Create patch
         p = Patcher(config['filename'])
 
-        # Add objects based on config
-        for obj_config in config['objects']:
-            p.add_textbox(obj_config['text'])
+        # Add objects and cords based on config
+        boxes = [p.add_textbox(obj['text']) for obj in config['objects']]
+        for src, dst, outlet, inlet in config.get('lines', []):
+            p.add_line(boxes[src], boxes[dst], outlet=outlet, inlet=inlet)
 
         # Process and save
         p.optimize_layout()
@@ -695,6 +715,7 @@ fb = out1;
 dac = p.add('ezdac~')
 p.add_line(osc, cb)
 p.add_line(cb, dac)
+p.add_line(cb, dac, inlet=1)
 p.save()
 ```
 

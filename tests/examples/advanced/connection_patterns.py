@@ -33,6 +33,13 @@ def create_fan_out_example():
     for dest in destinations:
         p.add_line(dest, collector, outlet=2)  # svf~ band-pass
 
+    # Six summed signals: scale down, then send to both channels
+    level = p.add_textbox("*~ 0.15")
+    dac = p.add_textbox("ezdac~")
+    p.add_line(collector, level)
+    p.add_line(level, dac)
+    p.add_line(level, dac, inlet=1)
+
     p.optimize_layout()
     p.save()
     return p
@@ -64,6 +71,7 @@ def create_feedback_delay():
     # Output
     output = p.add_textbox("dac~")
     p.add_line(tapout, output)
+    p.add_line(tapout, output, inlet=1)
 
     p.save()
     return p
@@ -132,8 +140,10 @@ def create_matrix_mixer_host(n=4):
     p = Patcher("matrix-mixer-host.maxpat")
 
     # An abstraction is an object named after its file. py2max cannot read
-    # its port counts, so state them.
-    mixer = p.add_textbox("matrix-mixer", numinlets=n + 1, numoutlets=n)
+    # its port counts, so state them. Lint cannot see the file either.
+    mixer = p.add_textbox(  # py2max: noqa: W-UNKNOWN-OBJECT
+        "matrix-mixer", numinlets=n + 1, numoutlets=n
+    )
     channels = " ".join(str(i + 1) for i in range(n))
     dac = p.add_textbox(f"dac~ {channels}")
 

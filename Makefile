@@ -35,8 +35,9 @@ lint: ## Run code linting
 format: ## Run code formatting
 	@uv run ruff format py2max/
 
-typecheck: ## Run type checking
+typecheck: ## Run type checking (mypy and ty)
 	@uv run mypy py2max/
+	@uvx ty@1.0.0 check py2max/
 
 qa: lint test typecheck format 
 

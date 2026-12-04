@@ -198,6 +198,8 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         )
         self._path = path
         self._parent = parent
+        # the subpatcher box holding this patcher, if any (see Box.__init__)
+        self._owner_box: Optional["Box"] = None
         self._node_ids: list[str] = []  # ids by order of creation
         self._objects: dict[str, AbstractBox] = {}  # dict of objects by id
         self._boxes: list[AbstractBox] = []  # store child objects (boxes, etc.)
@@ -879,11 +881,10 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
             self._boxes = [b for b in self._boxes if b.id not in owned]
             self._objects = {k: v for k, v in self._objects.items() if k not in owned}
         try:
-            if hasattr(self._layout_mgr, "optimize_layout"):
-                self._layout_mgr.optimize_layout(align_ports=align_ports)
+            self._layout_mgr.optimize_layout(align_ports=align_ports)
 
             # Dock value/UI params next to the object they drive (opt-in).
-            if self._param_placement and hasattr(self._layout_mgr, "place_params"):
+            if self._param_placement:
                 self._layout_mgr.place_params()
         finally:
             self._boxes, self._objects = saved

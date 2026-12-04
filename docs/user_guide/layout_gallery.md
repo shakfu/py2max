@@ -31,6 +31,7 @@ flt = p.add_textbox("lores~ 800 0.7")
 dac = p.add_textbox("ezdac~")
 p.add_line(osc, flt)
 p.add_line(flt, dac)
+p.add_line(flt, dac, inlet=1)
 p.optimize_layout()   # graph:* layouts take effect here
 p.save()
 

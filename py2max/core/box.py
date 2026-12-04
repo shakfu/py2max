@@ -82,6 +82,10 @@ class Box(AbstractBox):
 
         self._kwds = self._remove_none_entries(kwds)
         self._patcher: Optional["Patcher"] = self._kwds.pop("patcher", None)
+        if self._patcher is not None:
+            # the nested patcher updates this box's port counts as it changes
+            self._patcher._owner_box = self
+            self._sync_subpatcher_ports()
         # py2max-only, so never written to the file; Max has no such attribute
         self._pinned = bool(self._kwds.pop("pinned", False))
 
@@ -120,7 +124,7 @@ class Box(AbstractBox):
         under ptpython (which provides it). Fall back to plain repr otherwise.
         """
         try:
-            from prompt_toolkit.formatted_text import HTML  # type: ignore[import-not-found]
+            from prompt_toolkit.formatted_text import HTML
         except ImportError:
             return repr(self)
 
@@ -131,10 +135,7 @@ class Box(AbstractBox):
 
         # Get position
         rect = self.patching_rect
-        if rect:
-            pos = f"[{rect.x:.0f}, {rect.y:.0f}]"
-        else:
-            pos = "[?, ?]"
+        pos = f"[{rect.x:.0f}, {rect.y:.0f}]"
 
         # Build colored representation
         if text:
@@ -208,6 +209,7 @@ class Box(AbstractBox):
             from .patcher import Patcher
 
             box._patcher = Patcher.from_dict(getattr(box, "patcher"))
+            box._patcher._owner_box = box  # counts stay as Max saved them
         return box
 
     @property
@@ -331,6 +333,9 @@ class Box(AbstractBox):
         """
         from py2max.maxref import get_inlet_count
 
+        sub = self._subpatcher_port_count(0)
+        if sub is not None:
+            return sub
         object_name = self._get_object_name()
         return get_inlet_count(object_name)
 
@@ -342,8 +347,22 @@ class Box(AbstractBox):
         """
         from py2max.maxref import get_outlet_count
 
+        sub = self._subpatcher_port_count(1)
+        if sub is not None:
+            return sub
         object_name = self._get_object_name()
         return get_outlet_count(object_name)
+
+    def _subpatcher_port_count(self, side: int) -> Optional[int]:
+        """Inlets (``side`` 0) or outlets (1) of a ``p`` subpatcher, else None.
+
+        Its nested patcher keeps the declared counts current, while maxref only
+        knows the default for ``p``.
+        """
+        child = self._patcher
+        if child is None or getattr(child, "classnamespace", "box") != "box":
+            return None  # gen~ and rnbo~ keep their maxref counts
+        return int(self.numoutlets if side else self.numinlets)
 
     def get_inlet_types(self) -> List[str]:
         """Get the inlet types for this object from maxref data

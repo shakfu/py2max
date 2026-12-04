@@ -23,9 +23,16 @@ def grid_layout_example():
         obj = p.add_textbox(f"cycle~ {440 + i * 110}")
         objects.append(obj)
 
-    # Connect them in sequence
+    # Connect them in sequence: each oscillator sets the next one's frequency
     for i in range(len(objects) - 1):
         p.add_line(objects[i], objects[i + 1])
+
+    # Scale the last one down and send it to both channels
+    level = p.add_textbox("*~ 0.2")
+    dac = p.add_textbox("ezdac~")
+    p.add_line(objects[-1], level)
+    p.add_line(level, dac)
+    p.add_line(level, dac, inlet=1)
 
     # Optimize layout to cluster connected objects
     p.optimize_layout()
@@ -51,6 +58,7 @@ def flow_layout_example():
     p.add_line(eq, delay)
     p.add_line(delay, reverb)
     p.add_line(reverb, output)
+    p.add_line(reverb, output, inlet=1)
 
     # Layout will arrange objects hierarchically
     p.optimize_layout()
@@ -89,7 +97,7 @@ def connection_validation_example():
     p = Patcher("validation-example.maxpat", validate_connections=True)
 
     osc = p.add_textbox("cycle~ 440")
-    gain = p.add_textbox("gain~")
+    gain = p.add_textbox("gain~")  # py2max: noqa: W-SIGNAL-UNUSED
 
     # Valid connection
     p.add_line(osc, gain)

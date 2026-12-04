@@ -49,18 +49,18 @@
             {
                 "box": {
                     "id": "obj-1",
-                    "maxclass": "newobj",
-                    "numinlets": 2,
-                    "numoutlets": 1,
+                    "maxclass": "flonum",
+                    "numinlets": 1,
+                    "numoutlets": 2,
                     "patching_rect": [
                         48.0,
-                        205.0,
+                        229.0,
                         66.0,
                         22.0
                     ],
-                    "text": "metro 500",
                     "outlettype": [
-                        ""
+                        "",
+                        "bang"
                     ]
                 }
             },
@@ -71,15 +71,15 @@
                     "numinlets": 2,
                     "numoutlets": 1,
                     "patching_rect": [
-                        150.4,
-                        205.0,
-                        66.0,
+                        181.275,
+                        229.0,
+                        68.3,
                         22.0
                     ],
-                    "text": "cycle~ 440",
                     "outlettype": [
                         "signal"
-                    ]
+                    ],
+                    "text": "cycle~ 440"
                 }
             },
             {
@@ -89,15 +89,15 @@
                     "numinlets": 3,
                     "numoutlets": 1,
                     "patching_rect": [
-                        252.8,
-                        205.0,
-                        66.0,
+                        316.85,
+                        229.0,
+                        73.6,
                         22.0
                     ],
-                    "text": "lores~ 1000",
                     "outlettype": [
                         "signal"
-                    ]
+                    ],
+                    "text": "lores~ 1000"
                 }
             },
             {
@@ -107,12 +107,11 @@
                     "numinlets": 1,
                     "numoutlets": 2,
                     "patching_rect": [
-                        355.20000000000005,
-                        205.0,
-                        66.0,
-                        22.0
+                        457.725,
+                        170.0,
+                        22.0,
+                        140.0
                     ],
-                    "text": "gain~ 0.5",
                     "outlettype": [
                         "signal",
                         ""
@@ -124,17 +123,14 @@
                     "id": "obj-5",
                     "maxclass": "ezdac~",
                     "numinlets": 2,
-                    "numoutlets": 1,
+                    "numoutlets": 0,
                     "patching_rect": [
-                        457.6,
-                        205.0,
-                        66.0,
-                        22.0
+                        547.0,
+                        217.5,
+                        45.0,
+                        45.0
                     ],
-                    "text": "ezdac~",
-                    "outlettype": [
-                        ""
-                    ]
+                    "outlettype": []
                 }
             }
         ],
@@ -189,6 +185,19 @@
                         0
                     ],
                     "order": 0
+                }
+            },
+            {
+                "patchline": {
+                    "source": [
+                        "obj-4",
+                        0
+                    ],
+                    "destination": [
+                        "obj-5",
+                        1
+                    ],
+                    "order": 1
                 }
             }
         ],

@@ -16,10 +16,10 @@ def demonstrate_object_help():
     """Demonstrate object help and documentation system."""
     p = Patcher("help-demo.maxpat")
 
-    # Create various Max objects
-    cycle = p.add_textbox("cycle~ 440")
+    # Create various Max objects, only to read their help
+    cycle = p.add_textbox("cycle~ 440")  # py2max: noqa: W-SIGNAL-UNUSED
     umenu = p.add_textbox("umenu")
-    biquad = p.add_textbox("biquad~")
+    biquad = p.add_textbox("biquad~")  # py2max: noqa: W-SIGNAL-UNUSED
     p.add_textbox("metro 500")
     p.add_textbox("select 0 1 2 3")
 
@@ -55,8 +55,8 @@ def demonstrate_inlet_outlet_introspection():
 
     # Create objects with different I/O configurations
     objects = [
-        ("cycle~", p.add_textbox("cycle~ 440")),
-        ("biquad~", p.add_textbox("biquad~")),
+        ("cycle~", p.add_textbox("cycle~ 440")),  # py2max: noqa: W-SIGNAL-UNUSED
+        ("biquad~", p.add_textbox("biquad~")),  # py2max: noqa: W-SIGNAL-UNUSED
         ("select", p.add_textbox("select 0 1 2 3 4")),
         ("gate", p.add_textbox("gate 4")),
         ("umenu", p.add_textbox("umenu")),
@@ -87,7 +87,7 @@ def demonstrate_object_properties():
     p = Patcher("properties-demo.maxpat")
 
     # Create objects
-    osc = p.add_textbox("cycle~ 440")
+    osc = p.add_textbox("cycle~ 440")  # py2max: noqa: W-SIGNAL-UNUSED
     gain = p.add_floatparam("gain_control", initial=0.5)
     comment = p.add_comment("Signal processing chain")
 
@@ -124,7 +124,7 @@ def demonstrate_object_validation():
 
     # Create objects
     cycle = p.add_textbox("cycle~ 440")
-    gain = p.add_textbox("gain~")
+    gain = p.add_textbox("gain~")  # py2max: noqa: W-SIGNAL-UNUSED
     select = p.add_textbox("select 0 1 2")
 
     print("Connection Validation Tests:")
@@ -177,9 +177,15 @@ def demonstrate_object_types():
         # biquad~ takes 5 coefficients; these pass the signal through
         ("biquad~", p.add_textbox("biquad~ 1. 0. 0. 0. 0.")),
         ("delay~", p.add_textbox("delay~ 44100 22050")),  # samples
-        ("*~", p.add_textbox("*~")),
+        ("*~", p.add_textbox("*~ 0.5")),
         ("dac~", p.add_textbox("dac~")),
     ]
+
+    # Chain the signal objects, ending in both dac~ channels
+    signal = [box for _, box in signal_objects]
+    for src, dst in zip(signal, signal[1:]):
+        p.add_line(src, dst)
+    p.add_line(signal[-2], signal[-1], inlet=1)
 
     # Control objects (Max)
     control_objects = [

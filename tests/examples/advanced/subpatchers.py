@@ -25,13 +25,21 @@ def create_basic_subpatcher():
     # Add objects to subpatcher; inlet/outlet carry signals too
     inlet = sub.add_textbox("inlet")
     filter_obj = sub.add_textbox("lores~ 1000 0.5")
-    env = sub.add_textbox("adsr~ 10 100 0.3 500")
+    # adsr~ starts on a non-zero number, not a bang; maxsustain releases it.
+    # A bang starts metro, so loadbang starts the clock when the patch opens.
+    clock_on = sub.add_textbox("loadbang")
+    clock = sub.add_textbox("metro 500")
+    gate = sub.add_message("1")
+    env = sub.add_textbox("adsr~ 10 100 0.3 500 @maxsustain 100")
     vca = sub.add_textbox("*~")
     outlet = sub.add_textbox("outlet")
 
     # Connect subpatcher internals
     sub.add_line(inlet, filter_obj)
     sub.add_line(filter_obj, vca)
+    sub.add_line(clock_on, clock)
+    sub.add_line(clock, gate)
+    sub.add_line(gate, env)
     sub.add_line(env, vca, outlet=0, inlet=1)
     sub.add_line(vca, outlet)
 
@@ -41,6 +49,7 @@ def create_basic_subpatcher():
 
     main.add_line(osc, voice)
     main.add_line(voice, output)
+    main.add_line(voice, output, inlet=1)
 
     main.save()
     return main
@@ -77,6 +86,7 @@ def create_nested_subpatchers():
 
     output = main.add_textbox("dac~")
     main.add_line(synth_box, output)
+    main.add_line(synth_box, output, inlet=1)
 
     main.save()
     return main

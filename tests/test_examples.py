@@ -29,7 +29,7 @@ class TestQuickstartExamples:
         patch = create_basic_patch()
         assert patch is not None
         assert len(patch._boxes) == 3  # osc, gain, dac
-        assert len(patch._lines) == 2  # two connections
+        assert len(patch._lines) == 3  # osc -> gain, gain -> left and right
         assert patch._path == "my-first-patch.maxpat"
 
     def test_layout_examples(self):
@@ -43,13 +43,13 @@ class TestQuickstartExamples:
 
         # Test grid layout
         grid_patch = grid_layout_example()
-        assert len(grid_patch._boxes) == 5
-        assert len(grid_patch._lines) == 4
+        assert len(grid_patch._boxes) == 7  # 5 oscillators, level, dac
+        assert len(grid_patch._lines) == 7
 
         # Test flow layout
         flow_patch = flow_layout_example()
         assert len(flow_patch._boxes) == 5
-        assert len(flow_patch._lines) == 4
+        assert len(flow_patch._lines) == 5
 
         # Test object help
         help_patch, help_text, methods, attrs, inlets, outlets = object_help_example()
@@ -166,11 +166,11 @@ class TestLayoutExamples:
 
         # Test horizontal grid
         h_patch = create_basic_grid_horizontal()
-        assert len(h_patch._boxes) == 12
+        assert len(h_patch._boxes) == 15  # 12 oscillators, mixer, gain, dac
 
         # Test vertical grid
         v_patch = create_basic_grid_vertical()
-        assert len(v_patch._boxes) == 12
+        assert len(v_patch._boxes) == 15
 
         # Test clustered grid
         c_patch = create_clustered_grid()
@@ -198,7 +198,7 @@ class TestLayoutExamples:
         # Test horizontal flow
         h_patch = create_horizontal_flow()
         assert len(h_patch._boxes) == 6
-        assert len(h_patch._lines) == 5
+        assert len(h_patch._lines) == 6
 
         # Test vertical flow
         v_patch = create_vertical_flow()
@@ -338,8 +338,9 @@ class TestAdvancedExamples:
 
         # Test large patch
         large_patch = create_large_patch_efficiently()
-        assert len(large_patch._boxes) == 200
-        assert len(large_patch._lines) == 100
+        assert len(large_patch._boxes) == 202  # 100 voices x 2, mixer, dac~
+        assert len(large_patch._lines) == 202
+        assert not [f for f in large_patch.lint() if f.code != "W-OVERLAP"]
 
         # Test batch processing
         configs = [
@@ -487,8 +488,12 @@ class TestExamplePatchesLintClean:
     control->signal connections that once shipped in these examples.
     """
 
-    def test_layout_example_patches_have_no_lint_errors(self):
+    def test_layout_example_patches_have_no_lint_errors(self, tmp_path, monkeypatch):
         import glob
+
+        # a private directory: in flat output mode the shared one also holds
+        # other tests' patches, some invalid on purpose
+        monkeypatch.chdir(tmp_path)
 
         from layout.columnar_layout_examples import (
             create_multi_voice_patch,
@@ -531,6 +536,14 @@ class TestExamplePatchesLintClean:
             problems += [f"{path}: {f}" for f in errors]
 
         assert not problems, "example patches have lint errors:\n" + "\n".join(problems)
+
+
+def test_examples_pass_validate():
+    """Every example plays as written: no lint findings, mono dacs, silent VCAs."""
+    from py2max.check import validate
+
+    reports = validate([Path(__file__).parent / "examples"])
+    assert [str(r) for r in reports] == []
 
 
 if __name__ == "__main__":

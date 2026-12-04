@@ -161,18 +161,20 @@ def _outlet_types(box: AbstractBox) -> List[str]:
     ot = getattr(box, "outlettype", None)
     if isinstance(ot, (list, tuple)) and ot:
         return [str(t) for t in ot]
-    if hasattr(box, "get_outlet_types"):
+    get_types = getattr(box, "get_outlet_types", None)
+    if callable(get_types):
         try:
-            return [str(t) for t in (box.get_outlet_types() or [])]
+            return [str(t) for t in (get_types() or [])]
         except Exception:
             return []
     return []
 
 
 def _inlet_types(box: AbstractBox) -> List[str]:
-    if hasattr(box, "get_inlet_types"):
+    get_types = getattr(box, "get_inlet_types", None)
+    if callable(get_types):
         try:
-            return [str(t) for t in (box.get_inlet_types() or [])]
+            return [str(t) for t in (get_types() or [])]
         except Exception:
             return []
     return []
@@ -195,9 +197,10 @@ def _inlet_count(box: AbstractBox) -> int:
     n = getattr(box, "numinlets", None)
     if n is not None:
         return int(n)
-    if hasattr(box, "get_inlet_count"):
+    get_count = getattr(box, "get_inlet_count", None)
+    if callable(get_count):
         try:
-            return int(box.get_inlet_count() or 0)
+            return int(get_count() or 0)
         except Exception:
             pass
     return int(getattr(box, "_inlet_count", 0) or 0)
@@ -208,9 +211,10 @@ def _outlet_count(box: AbstractBox) -> int:
     n = getattr(box, "numoutlets", None)
     if n is not None:
         return int(n)
-    if hasattr(box, "get_outlet_count"):
+    get_count = getattr(box, "get_outlet_count", None)
+    if callable(get_count):
         try:
-            return int(box.get_outlet_count() or 0)
+            return int(get_count() or 0)
         except Exception:
             pass
     return int(getattr(box, "_outlet_count", 0) or 0)

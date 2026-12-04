@@ -1,16 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.7.0]
 
 ### Added
 
-- `py2max validate` lints py2max scripts as well as patches, ruff-style. A `.py` file is run with `save()` disabled, in a temporary working directory; every patch it builds is linted, and each finding points at the script line that made the box or cord. It takes several files or directories, `--select`/`--ignore` code prefixes, `# noqa: CODE` comments and `--list-rules`, and exits 1 if anything is reported. Running the script is the only way to see the patch it builds, since box ids and cords are usually computed.
+- Python 3.15 support: the test suite passes on 3.15, and CI tests it. CI set up each matrix Python but did not pass it to `uv sync`/`uv run`, which chose their own interpreter; `UV_PYTHON` now pins it.
+
+- `py2max validate` lints py2max scripts as well as patches, ruff-style. A `.py` file is run with `save()` disabled, in a temporary working directory; every patch it builds is linted, and each finding points at the script line that made the box or cord. It takes several files or directories, `--select`/`--ignore` code prefixes, `# py2max: noqa: CODE` comments and `--list-rules`, and exits 1 if anything is reported. Running the script is the only way to see the patch it builds, since box ids and cords are usually computed.
 
   ```bash
   py2max validate examples/ --ignore W-OVERLAP
   ```
 
-- Six lint warnings for patches that are valid but silent or stuck: `W-DAC-MONO` (signal in one channel of a stereo `dac~`/`ezdac~`), `W-ZERO-GAIN` (`*~` with no argument and an empty right inlet), `W-SIGNAL-UNUSED`, `W-BANG-IGNORED` (a bang into `adsr~`), `W-BANG-REPEATS` (only bangs into an arithmetic object) and `W-METRO-INTERVAL` (a number box into `metro`'s on/off inlet). Each caught a mistake in the repository's own examples: 27 example patches play in the left channel only.
+- Eight lint warnings for patches that are valid but silent or stuck: `W-DAC-MONO` (signal in one channel of a stereo `dac~`/`ezdac~`), `W-ZERO-GAIN` (`*~` with no argument and an empty right inlet), `W-SIGNAL-UNUSED`, `W-BANG-IGNORED` (a bang into `adsr~`), `W-BANG-REPEATS` (only bangs into an arithmetic object), `W-METRO-INTERVAL` (a number box into `metro`'s on/off inlet), `W-ADSR-NO-GATE` (an `adsr~` whose output is used but whose gate inlet is empty) and `W-BIQUAD-ZERO` (a `biquad~` whose feed-forward coefficients a0-a2 are all 0, the default, so it outputs silence). Each caught a mistake in the repository's own examples: 27 example patches play in the left channel only.
 
 - `Box.text` is settable. It writes where the text is stored (built boxes and loaded boxes differ), and does not update ports or maxclass.
 
@@ -35,6 +37,14 @@
 - `py2max new` and `py2max optimize` accept `--layout columnar` and `--layout graph:<algorithm>`. `--flow-direction` is checked against the layout: `horizontal`/`vertical` for grid layouts and flow, `row`/`column` for matrix, none for columnar and `graph:*`. Before, `--flow-direction column` was accepted for grid and flow and silently meant horizontal.
 
 - `add("<text>", x)` raises `TypeError`: extra positional arguments to `add()` with a string were silently dropped.
+
+- An associated comment goes on the first side of its box (`comment_pos`, then above, right, below) that is clear of other boxes and inside the window. Layout rows can sit closer than a label is tall, so the label above a number box covered the box above it.
+
+- A subpatcher box's `numinlets`/`numoutlets` follow the `inlet`/`outlet` boxes inside it as they are added, removed or replaced, including in loaded patches. They were synced only on save, and `get_inlet_count()`/`get_outlet_count()` read maxref's default for `p` (1 inlet, 0 outlets), so SVG export drew the wrong ports. Saved patches were already right. With no `inlet` left inside, the count stays at its last value, as `save()` has always written it.
+
+- `W-SIGNAL-UNUSED` skips `sfrecord~` and `record~`: their signal outlet reports elapsed time or sync position, not audio.
+
+- The examples in `tests/examples` pass `py2max validate`, and a test keeps them so. Fixes include stereo output, `metro` no longer driving oscillators, `adsr~` triggered by a `1` message instead of a bang, and filters with real parameters in place of `biquad~` with no coefficients (silent). The `preview/` patches and SVGs are regenerated.
 
 - Associated comments (`comment=` on `add_*`) are sized by their text and placed beside their box after every layout. They took the box's width and height, so a comment above a `scope~` started 130 px up, often off the canvas, and one below a codebox overlapped it. They also took part in layout as ordinary boxes, so a second `optimize_layout()` moved them away from their box. `comment` must now be a `str`; `add_floatbox(0.5)` passed `0.5` as the comment and raises `TypeError`.
 
@@ -339,7 +349,7 @@ The rest is nine fixes, several of them long-standing and silent -- comments wri
 
 ### New: js2max -- a JavaScript counterpart that builds patches inside Max
 
-- **[`js2max/`](js2max/) is a second front end to the `.maxpat` format**, in TypeScript, doing the one thing this package cannot: Max embeds a JavaScript engine, and `v8` ships in current Max, so a script runs *inside an open patcher* and builds into it directly. py2max writes files Max later opens; js2max builds into the patch that is already open, from the same description. It serializes the other way too, and a file it wrote has been opened in Max.
+- **[`js2max/`](https://github.com/shakfu/py2max/tree/main/js2max) is a second front end to the `.maxpat` format**, in TypeScript, doing the one thing this package cannot: Max embeds a JavaScript engine, and `v8` ships in current Max, so a script runs *inside an open patcher* and builds into it directly. py2max writes files Max later opens; js2max builds into the patch that is already open, from the same description. It serializes the other way too, and a file it wrote has been opened in Max.
 
 - **Nothing changes for Python users.** js2max adds no dependency -- its bundles are inert data, and nothing in py2max imports or executes them; the package keeps its zero runtime dependencies. It is a sibling directory with its own toolchain ([Bun](https://bun.sh)) and its own [CHANGELOG](https://github.com/shakfu/py2max/blob/main/js2max/CHANGELOG.md), where the detail lives. The two loadable bundles are committed, so a Max user needs no toolchain either.
 

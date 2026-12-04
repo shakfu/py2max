@@ -17,6 +17,7 @@ import numbers
 import re
 import warnings
 from typing import (
+    Collection,
     TYPE_CHECKING,
     Any,
     Callable,
@@ -309,9 +310,16 @@ class BoxFactoryMixin(AbstractPatcher):
         self._node_ids.append(box.id)
         self._objects[box.id] = box
         self._boxes.append(box)
+        self._sync_owner_ports()
         if comment:
             self.add_associated_comment(box, comment, comment_pos)
         return box
+
+    def _sync_owner_ports(self) -> None:
+        """Keep the box holding this patcher at its inlet/outlet counts."""
+        owner = getattr(self, "_owner_box", None)
+        if owner is not None:
+            owner._sync_subpatcher_ports()
 
     def _clear_of_boxes(
         self,
@@ -361,7 +369,7 @@ class BoxFactoryMixin(AbstractPatcher):
         return Rect(x, y, w, h)
 
     def add_associated_comment(
-        self, box: "Box", comment: str, comment_pos: Optional[str] = None
+        self, box: AbstractBox, comment: str, comment_pos: Optional[str] = None
     ) -> None:
         """Store a comment association to be processed later during layout optimization or save.
 
@@ -408,14 +416,56 @@ class BoxFactoryMixin(AbstractPatcher):
         self._pending_comments.clear()
 
     def _comment_rect(
-        self, owner: AbstractBox, size: tuple[float, float], comment_pos: Optional[str]
+        self,
+        owner: AbstractBox,
+        size: tuple[float, float],
+        comment_pos: Optional[str],
+        ignore: Collection[AbstractBox] = (),
     ) -> Rect:
-        """Where a comment of ``size`` goes beside ``owner``."""
-        place = getattr(self._layout_mgr, comment_pos or "above")
-        return cast(Rect, place(Rect(*owner.patching_rect[:4]), size))
+        """Where a comment of ``size`` goes beside ``owner``.
+
+        ``comment_pos`` (default above) is tried first, then above, right and
+        below; the first spot on the canvas and clear of every other box wins.
+        Layout rows can sit closer than a label is tall, so the preferred side
+        is often taken. If no side is free, ``comment_pos`` is used anyway.
+        Boxes in ``ignore`` (comments about to move) are not obstacles.
+        """
+        from ..layout.base import _overlaps
+
+        sides = [comment_pos or "above"]
+        sides += [s for s in ("above", "right", "below") if s not in sides]
+        others = [
+            b.patching_rect
+            for b in self._boxes
+            if b is not owner and not any(b is i for i in ignore)
+        ]
+        width, height = self.rect[2], self.rect[3]
+        rects = [
+            cast(
+                Rect,
+                getattr(self._layout_mgr, side)(Rect(*owner.patching_rect[:4]), size),
+            )
+            for side in sides
+        ]
+        for rect in rects:
+            if (
+                rect.x >= 0
+                and rect.y >= 0
+                and rect.x + rect.w <= width
+                and rect.y + rect.h <= height
+            ):
+                if not any(_overlaps(rect, Rect(*o[:4]), 0) for o in others):
+                    return rect
+        return rects[0]
 
     def _place_owned_comments(self) -> None:
         """Put each associated comment back beside its owner after a layout."""
+        # not yet placed: their old spots are stale, so they are no obstacle
+        moving = [
+            self._objects[c]
+            for c in self._comment_owner
+            if c in self._objects and not getattr(self._objects[c], "pinned", False)
+        ]
         for comment_id, (box_id, comment_pos) in list(self._comment_owner.items()):
             comment = self._objects.get(comment_id)
             owner = self._objects.get(box_id)
@@ -425,7 +475,8 @@ class BoxFactoryMixin(AbstractPatcher):
             if getattr(comment, "pinned", False):
                 continue
             size = (comment.patching_rect[2], comment.patching_rect[3])
-            comment.patching_rect = self._comment_rect(owner, size, comment_pos)
+            comment.patching_rect = self._comment_rect(owner, size, comment_pos, moving)
+            moving.remove(comment)
 
     def add_patchline_by_index(
         self, src_id: str, dst_id: str, dst_inlet: int = 0, src_outlet: int = 0
@@ -634,7 +685,8 @@ class BoxFactoryMixin(AbstractPatcher):
             numinlets = ref_in if numinlets is None else numinlets
             numoutlets = ref_out if numoutlets is None else numoutlets
 
-        kwds = self._textbox_helper(_maxclass, kwds)
+        # a plain dict: the box takes keys TextboxProps leaves out (text)
+        box_kwds: Dict[str, Any] = dict(self._textbox_helper(_maxclass, kwds))
 
         auto_rect = patching_rect is None
         # get_pos() only for a layout-placed box: it advances the grid and
@@ -667,9 +719,9 @@ class BoxFactoryMixin(AbstractPatcher):
 
         maxclass = maxclass or "newobj"
         if maxclass in ("message", "comment"):
-            kwds["text"] = " ".join(tail)  # type: ignore[typeddict-unknown-key]
+            box_kwds["text"] = " ".join(tail)
         elif maxclass == "newobj":
-            kwds["text"] = text  # type: ignore[typeddict-unknown-key]
+            box_kwds["text"] = text
         elif tail:
             # UI boxes store state as box attributes; explicit kwds win
             positional, attrs = parse_attr_args(tail)
@@ -688,18 +740,18 @@ class BoxFactoryMixin(AbstractPatcher):
                         UserWarning,
                         stacklevel=2,
                     )
-            kwds = {**attrs, **kwds}  # type: ignore[typeddict-item]
+            box_kwds = {**attrs, **box_kwds}
 
         if auto_rect and _maxclass in ("codebox", "codebox~") and isinstance(code, str):
-            w, h = _codebox_size(code, kwds.get("fontsize") or 12.0)
+            w, h = _codebox_size(code, box_kwds.get("fontsize") or 12.0)
             patching_rect = Rect(patching_rect[0], patching_rect[1], w, h)
 
         if auto_rect and maxclass in ("newobj", "message"):
             patching_rect = self._fit_text_width(
                 patching_rect,
-                cast(str, kwds["text"]),  # type: ignore[typeddict-item]
+                cast(str, box_kwds["text"]),
                 max(numinlets or 1, numoutlets),
-                kwds.get("fontsize"),
+                box_kwds.get("fontsize"),
             )
 
         return self.add_box(
@@ -710,7 +762,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 numoutlets=numoutlets,
                 outlettype=outlettype,
                 patching_rect=patching_rect,
-                **kwds,
+                **box_kwds,
             ),
             comment,
             comment_pos,
@@ -1428,7 +1480,8 @@ class BoxFactoryMixin(AbstractPatcher):
     @staticmethod
     def _as_box_id(box: "Union[Box, str]") -> str:
         """Resolve a Box or id string to its id."""
-        return box.id if isinstance(box, Box) else box  # type: ignore[return-value]
+        # an id-less box resolves to "", which matches nothing
+        return (box.id or "") if isinstance(box, Box) else box
 
     def remove_line(self, line: "Patchline") -> None:
         """Remove a specific patchline connection from the patcher."""
@@ -1492,6 +1545,7 @@ class BoxFactoryMixin(AbstractPatcher):
             pc for pc in self._pending_comments if pc[0] != box_id
         ]
         self._auto_slots.pop(box_id, None)
+        self._sync_owner_ports()
         # its comments stay, as ordinary comments; a removed comment drops out
         self._comment_owner = {
             cid: owner
@@ -1579,6 +1633,7 @@ class BoxFactoryMixin(AbstractPatcher):
             del self._objects[old_id]
         self._boxes.remove(new_box)  # drop the end-appended copy
         self._boxes[box_idx] = new_box  # overwrite old_box in its slot
+        self._sync_owner_ports()  # old_box was counted until now
         if node_idx is not None:
             # drop the end-appended entry, then take old's place
             last = len(self._node_ids) - 1 - self._node_ids[::-1].index(new_id)
@@ -1821,11 +1876,13 @@ class BoxFactoryMixin(AbstractPatcher):
         **kwds: Any,
     ) -> "Box":
         """Add a coll object with option to pre-populate from a py dictionary."""
-        extra = {"saved_object_attributes": {"embed": embed, "precision": 6}}
+        extra: Dict[str, Any] = {
+            "saved_object_attributes": {"embed": embed, "precision": 6}
+        }
         if dictionary:
             extra["coll_data"] = {
                 "count": len(dictionary.keys()),
-                "data": [{"key": k, "value": v} for k, v in dictionary.items()],  # type: ignore
+                "data": [{"key": k, "value": v} for k, v in dictionary.items()],
             }
         _with_defaults(kwds, extra)
         return self.add_box(

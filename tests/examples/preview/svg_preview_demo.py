@@ -21,12 +21,12 @@ def demo_basic_preview():
     print("Creating basic synth patch with SVG preview...")
 
     p = Patcher("basic_synth.maxpat", layout="grid")
-    metro = p.add_textbox("metro 500")
+    freq = p.add_floatbox()  # sets the oscillator frequency
     osc = p.add_textbox("cycle~ 440")
     gain = p.add_textbox("gain~ 0.5")
     dac = p.add_textbox("ezdac~")
 
-    p.add_line(metro, osc)
+    p.add_line(freq, osc)
     p.add_line(osc, gain)
     p.add_line(gain, dac)
     p.add_line(gain, dac, inlet=1)
@@ -47,9 +47,12 @@ def demo_complex_preview():
 
     p = Patcher("complex_synth.maxpat", layout="flow", flow_direction="vertical")
 
-    # Control section
+    # Control section: each tick picks a random note for both voices
     metro = p.add_textbox("metro 250")
     button = p.add_textbox("button")
+    note = p.add_textbox("random 24")
+    offset = p.add_textbox("+ 48")
+    to_freq = p.add_textbox("mtof")
 
     # Voice 1
     osc1 = p.add_textbox("cycle~ 440")
@@ -66,9 +69,12 @@ def demo_complex_preview():
     dac = p.add_textbox("ezdac~")
 
     # Connections
-    p.add_line(metro, osc1)
-    p.add_line(metro, osc2)
-    p.add_line(button, metro)
+    p.add_line(button, metro)  # a bang starts metro
+    p.add_line(metro, note)
+    p.add_line(note, offset)
+    p.add_line(offset, to_freq)
+    p.add_line(to_freq, osc1)
+    p.add_line(to_freq, osc2)
     p.add_line(osc1, filter1)
     p.add_line(osc2, filter2)
     p.add_line(filter1, mix)
@@ -96,16 +102,17 @@ def demo_layout_comparison():
     for layout_type in layouts:
         p = Patcher(f"{layout_type}_layout.maxpat", layout=layout_type)
 
-        metro = p.add_textbox("metro 500")
+        freq = p.add_floatbox()  # sets the oscillator frequency
         osc = p.add_textbox("cycle~ 440")
         filter = p.add_textbox("lores~ 1000")
         gain = p.add_textbox("gain~ 0.5")
         dac = p.add_textbox("ezdac~")
 
-        p.add_line(metro, osc)
+        p.add_line(freq, osc)
         p.add_line(osc, filter)
         p.add_line(filter, gain)
         p.add_line(gain, dac)
+        p.add_line(gain, dac, inlet=1)
 
         if layout_type in ["grid", "flow"]:
             p.optimize_layout()
@@ -124,8 +131,7 @@ def demo_custom_styling():
 
     p = Patcher("styled_patch.maxpat")
     p.add_comment("This is a comment - should be yellow")
-    p.add_message("bang")
-    p.add_textbox("cycle~ 440")
+    p.add_line(p.add_message("bang"), p.add_textbox("print"))
 
     p.save()
 
@@ -226,6 +232,7 @@ def demo_temp_preview():
     p.add_line(osc1, mix)
     p.add_line(osc2, mix, inlet=1)
     p.add_line(mix, dac)
+    p.add_line(mix, dac, inlet=1)
 
     # Use temporary directory
     temp_dir = Path(tempfile.gettempdir())

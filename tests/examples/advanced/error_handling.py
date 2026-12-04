@@ -41,6 +41,7 @@ def create_robust_patch(filename):
             logger.info("Connected oscillator to gain")
 
             p.add_line(gain, output)
+            p.add_line(gain, output, inlet=1)  # right channel
             logger.info("Connected gain to output")
 
             # Validate object capabilities
@@ -120,7 +121,7 @@ def demonstrate_connection_validation():
 
     try:
         osc = p.add_textbox("cycle~ 440")
-        gain = p.add_textbox("gain~")
+        gain = p.add_textbox("gain~")  # py2max: noqa: W-SIGNAL-UNUSED
 
         # This connection is valid
         p.add_line(osc, gain)

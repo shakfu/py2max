@@ -579,7 +579,8 @@ basic usage:
     >>> gain = p.add_textbox('gain~')
     >>> dac = p.add_textbox('ezdac~')
     >>> p.add_line(osc1, gain)
-    >>> p.add_line(gain, dac)
+    >>> p.add_line(gain, dac)  # left
+    >>> p.add_line(gain, dac, inlet=1)  # right
     >>> p.save()
 
 """

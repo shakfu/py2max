@@ -1,6 +1,6 @@
 """Demonstration of auto-layout feature using WebCola in the interactive editor.
 
-This script creates a complex Max patch with randomly positioned objects,
+This script creates a complex Max patch with shuffled object positions,
 then you can use the "Auto-Layout" button to automatically arrange them
 using WebCola's force-directed graph layout algorithm.
 
@@ -21,6 +21,18 @@ from py2max import Patcher
 import random
 
 
+def scatter(p, seed=1, cell=(240, 50)):
+    """Put boxes in shuffled grid cells: cords cross, boxes stay clear of each
+    other and inside the window. Seeded, so every run is the same."""
+    cols = int(p.width // cell[0])
+    rows = int(p.height // cell[1])
+    cells = [(c, r) for r in range(rows) for c in range(cols)]
+    random.Random(seed).shuffle(cells)
+    for box, (c, r) in zip(p._boxes, cells):
+        x, y, w, h = box.patching_rect
+        box.patching_rect = [20 + c * cell[0], 20 + r * cell[1], w, h]
+
+
 def create_complex_patch():
     """Create a complex patch with many connections for auto-layout demo."""
     Path("outputs").mkdir(exist_ok=True)
@@ -30,9 +42,12 @@ def create_complex_patch():
     # Create a complex synthesizer
     # We'll randomize positions after creation
 
-    # Control section
+    # Control section: each tick picks a random note
     metro = p.add_textbox("metro 250")
     toggle = p.add_message("1")
+    note = p.add_textbox("random 24")
+    offset = p.add_textbox("+ 48")
+    to_freq = p.add_textbox("mtof")
 
     # Oscillators
     osc1 = p.add_textbox("cycle~ 440")
@@ -45,8 +60,10 @@ def create_complex_patch():
     # Filter
     filter_obj = p.add_textbox("lores~ 1000 0.5")
 
-    # Envelope
-    env = p.add_textbox("adsr~ 10 50 0.7 100")
+    # Envelope: adsr~ starts on a non-zero number, not a bang; maxsustain
+    # releases it
+    gate = p.add_message("1")
+    env = p.add_textbox("adsr~ 10 50 0.7 100 @maxsustain 100")
 
     # VCA
     vca = p.add_textbox("*~")
@@ -56,28 +73,26 @@ def create_complex_patch():
     reverb = p.add_textbox("comb~ 100 37 1. 0. 0.7")  # feedback comb, a reverb stand-in
 
     # Master gain
-    master = p.add_textbox("gain~ 0.7")
+    master = p.add_textbox("*~ 0.7")
 
     # Output
     dac = p.add_textbox("ezdac~")
 
-    # Randomize all positions to create a messy layout
+    # Shuffle positions to create a messy layout
     # This will look chaotic until auto-layout is applied
-    for box in p._boxes:
-        box.patching_rect = [
-            random.randint(50, 700),  # x
-            random.randint(50, 500),  # y
-            box.patching_rect[2],  # width
-            box.patching_rect[3],  # height
-        ]
+    scatter(p)
 
     # Create connections (signal flow)
     # Control
     p.add_line(toggle, metro)
-    p.add_line(metro, osc1)
-    p.add_line(metro, osc2)
-    p.add_line(metro, osc3)
-    p.add_line(metro, env)
+    p.add_line(metro, note)
+    p.add_line(note, offset)
+    p.add_line(offset, to_freq)
+    p.add_line(to_freq, osc1)
+    p.add_line(to_freq, osc2)
+    p.add_line(to_freq, osc3)
+    p.add_line(metro, gate)
+    p.add_line(gate, env)
 
     # Audio mixing
     p.add_line(osc1, mix)
@@ -86,8 +101,8 @@ def create_complex_patch():
 
     # Filter and envelope
     p.add_line(mix, filter_obj)
-    p.add_line(env, vca)
     p.add_line(filter_obj, vca)
+    p.add_line(env, vca, inlet=1)  # envelope sets the gain
 
     # Effects chain
     p.add_line(vca, delay)
@@ -152,14 +167,8 @@ def create_hierarchical_patch():
     # Output
     dac = p.add_textbox("ezdac~")
 
-    # Randomize all positions
-    for box in p._boxes:
-        box.patching_rect = [
-            random.randint(50, 700),  # x
-            random.randint(50, 500),  # y
-            box.patching_rect[2],  # width
-            box.patching_rect[3],  # height
-        ]
+    # Shuffle all positions
+    scatter(p, seed=2)
 
     # Connect hierarchically
     for i, src in enumerate(sources):

@@ -22,15 +22,21 @@ def create_large_patch_efficiently():
         validate_connections=False,
     )  # Skip validation for speed
 
-    # Batch object creation
-    objects = []
-    for i in range(200):
-        obj = p.add_textbox(f"cycle~ {220 + i}")
-        objects.append(obj)
+    # Batch object creation: 100 quiet voices, 200 objects in all
+    voices = []
+    for i in range(100):
+        osc = p.add_textbox(f"cycle~ {220 + i}")
+        level = p.add_textbox("*~ 0.005")
+        voices.append((osc, level))
 
-    # Batch connection creation
-    for i in range(0, len(objects) - 1, 2):
-        p.add_line(objects[i], objects[i + 1])
+    # Batch connection creation: each voice into one mixer, then stereo out
+    mix = p.add_textbox("+~")
+    dac = p.add_textbox("dac~")
+    for osc, level in voices:
+        p.add_line(osc, level)
+        p.add_line(level, mix)
+    p.add_line(mix, dac)
+    p.add_line(mix, dac, inlet=1)
 
     # Single layout optimization at the end
     p.optimize_layout()
@@ -47,9 +53,10 @@ def process_many_patches(patch_configs):
         # Create patch
         p = Patcher(config["filename"])
 
-        # Add objects based on config
-        for obj_config in config["objects"]:
-            p.add_textbox(obj_config["text"])
+        # Add objects and cords based on config
+        boxes = [p.add_textbox(obj["text"]) for obj in config["objects"]]
+        for src, dst, outlet, inlet in config.get("lines", []):
+            p.add_line(boxes[src], boxes[dst], outlet=outlet, inlet=inlet)
 
         # Process and save
         p.optimize_layout()
@@ -100,6 +107,7 @@ def create_optimized_signal_chain():
     # Connect chain efficiently
     for i in range(len(signal_chain) - 1):
         p.add_line(signal_chain[i], signal_chain[i + 1], outlet=outlets[i])
+    p.add_line(signal_chain[-2], output_obj, inlet=1)  # right channel too
 
     # Single optimization pass
     p.optimize_layout()
@@ -122,6 +130,8 @@ if __name__ == "__main__":
                 {"text": "gain~"},
                 {"text": "ezdac~"},
             ],
+            # (source, destination, outlet, inlet): gain~ feeds both channels
+            "lines": [(0, 1, 0, 0), (1, 2, 0, 0), (1, 2, 0, 1)],
         }
         for i in range(5)
     ]

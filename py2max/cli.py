@@ -12,7 +12,7 @@ from textwrap import fill
 from typing import Any, Dict, Iterable, List, cast
 
 try:  # pragma: no cover - optional dependency
-    import yaml  # type: ignore
+    import yaml
 except Exception:  # pragma: no cover - optional dependency
     yaml = None
 
@@ -261,7 +261,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     if args.flow_direction:
         patcher._flow_direction = args.flow_direction
         if hasattr(patcher._layout_mgr, "flow_direction"):
-            patcher._layout_mgr.flow_direction = args.flow_direction
+            setattr(patcher._layout_mgr, "flow_direction", args.flow_direction)
 
     if args.layout:
         patcher._layout_mgr = patcher.set_layout_mgr(args.layout)
@@ -890,7 +890,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Lint patches and the py2max scripts that build them",
         description="Lint .maxpat/.maxhelp/.amxd files and py2max scripts. A "
         "script is run with save() disabled, and findings point at the line "
-        "that made the box or cord. '# noqa: CODE' on that line suppresses it.",
+        "that made the box or cord. '# py2max: noqa: CODE' on that line suppresses it.",
     )
     val_parser.add_argument(
         "paths", nargs="*", help="Patch files, .py scripts or directories"

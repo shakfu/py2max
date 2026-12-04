@@ -7,7 +7,7 @@ import zlib
 from contextlib import contextmanager
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type, Union
+from typing import Any, Callable, Dict, Generator, List, Optional, Tuple, Type, Union
 
 from ..exceptions import DatabaseError
 from ..log import get_logger
@@ -195,7 +195,7 @@ class MaxRefDB:
         return db
 
     @contextmanager
-    def _get_cursor(self) -> Iterator[sqlite3.Cursor]:
+    def _get_cursor(self) -> Generator[sqlite3.Cursor, None, None]:
         """Context manager for database cursor"""
         if self._conn is not None:
             # Use persistent connection for in-memory databases

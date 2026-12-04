@@ -30,52 +30,45 @@ def create_parallel_voices_matrix():
 
     print("Creating parallel voice matrix layout...")
 
+    # One label per voice column: labels wider than a column overlap
     # Voice 1 - Column 0
-    metro1 = p.add_textbox("metro 250", comment="Voice 1 Trigger", comment_pos="above")
-    freq1 = p.add_floatbox(comment="Voice 1 Freq", comment_pos="above")
-    osc1 = p.add_textbox("cycle~ 440", comment="Voice 1 Osc", comment_pos="above")
-    env1 = p.add_textbox(
-        "adsr~ 10 100 0.7 500", comment="Voice 1 Env", comment_pos="above"
-    )
-    gain1 = p.add_textbox("*~", comment="Voice 1 VCA", comment_pos="above")
-    filter1 = p.add_textbox(
-        "lores~ 1000", comment="Voice 1 Filter", comment_pos="above"
-    )
+    metro1 = p.add_textbox("metro 250", comment="Voice 1", comment_pos="above")
+    freq1 = p.add_floatbox()
+    osc1 = p.add_textbox("cycle~ 440")
+    env1 = p.add_textbox("adsr~ 10 100 0.7 500 @maxsustain 100")
+    gain1 = p.add_textbox("*~")
+    filter1 = p.add_textbox("lores~ 1000")
 
     # Voice 2 - Column 1
-    metro2 = p.add_textbox("metro 333", comment="Voice 2 Trigger", comment_pos="above")
-    freq2 = p.add_floatbox(comment="Voice 2 Freq", comment_pos="above")
-    osc2 = p.add_textbox("saw~ 330", comment="Voice 2 Osc", comment_pos="above")
-    env2 = p.add_textbox(
-        "adsr~ 5 50 0.5 300", comment="Voice 2 Env", comment_pos="above"
-    )
-    gain2 = p.add_textbox("*~", comment="Voice 2 VCA", comment_pos="above")
-    filter2 = p.add_textbox(
-        "lores~ 1500", comment="Voice 2 Filter", comment_pos="above"
-    )
+    metro2 = p.add_textbox("metro 333", comment="Voice 2", comment_pos="above")
+    freq2 = p.add_floatbox()
+    osc2 = p.add_textbox("saw~ 330")
+    env2 = p.add_textbox("adsr~ 5 50 0.5 300 @maxsustain 100")
+    gain2 = p.add_textbox("*~")
+    filter2 = p.add_textbox("lores~ 1500")
 
     # Voice 3 - Column 2
-    metro3 = p.add_textbox("metro 500", comment="Voice 3 Trigger", comment_pos="above")
-    freq3 = p.add_floatbox(comment="Voice 3 Freq", comment_pos="above")
-    osc3 = p.add_textbox("tri~ 220", comment="Voice 3 Osc", comment_pos="above")
-    env3 = p.add_textbox(
-        "adsr~ 20 200 0.9 800", comment="Voice 3 Env", comment_pos="above"
-    )
-    gain3 = p.add_textbox("*~", comment="Voice 3 VCA", comment_pos="above")
-    filter3 = p.add_textbox("lores~ 800", comment="Voice 3 Filter", comment_pos="above")
+    metro3 = p.add_textbox("metro 500", comment="Voice 3", comment_pos="above")
+    freq3 = p.add_floatbox()
+    osc3 = p.add_textbox("tri~ 220")
+    env3 = p.add_textbox("adsr~ 20 200 0.9 800 @maxsustain 100")
+    gain3 = p.add_textbox("*~")
+    filter3 = p.add_textbox("lores~ 800")
 
     # Master section - Column 3
-    master_vol = p.add_floatbox(comment="Master Volume", comment_pos="above")
-    mixer = p.add_textbox("gain~ 0.33", comment="Voice Mixer", comment_pos="above")
-    reverb = p.add_textbox(
-        "comb~ 100 37 1. 0. 0.7", comment="Master Reverb", comment_pos="above"
-    )
-    master_gain = p.add_textbox("*~", comment="Master Gain", comment_pos="above")
+    master_vol = p.add_floatbox(comment="Master", comment_pos="above")
+    mixer = p.add_textbox("gain~ 0.33")
+    reverb = p.add_textbox("comb~ 100 37 1. 0. 0.7")
+    # argument: the gain until the number box sends one (it sends none at load)
+    master_gain = p.add_textbox("*~ 0.5")
     dac = p.add_textbox("ezdac~", comment="Audio Output", comment_pos="above")
     scope = p.add_textbox("scope~", comment="Waveform Monitor", comment_pos="above")
 
     # Connect Voice 1 signal chain
-    p.add_line(metro1, env1)  # Trigger envelope (bang)
+    # adsr~ starts on a non-zero number, not a bang
+    gate1 = p.add_message("1")
+    p.add_line(metro1, gate1)
+    p.add_line(gate1, env1)
     p.add_line(freq1, osc1)  # Control frequency (left/signal inlet)
     p.add_line(osc1, gain1, inlet=0)  # Oscillator to VCA
     p.add_line(env1, gain1, inlet=1)  # Envelope to VCA amplitude
@@ -83,7 +76,10 @@ def create_parallel_voices_matrix():
     p.add_line(filter1, mixer, inlet=0)  # Filter to mixer
 
     # Connect Voice 2 signal chain
-    p.add_line(metro2, env2)  # Trigger envelope (bang)
+    # adsr~ starts on a non-zero number, not a bang
+    gate2 = p.add_message("1")
+    p.add_line(metro2, gate2)
+    p.add_line(gate2, env2)
     p.add_line(freq2, osc2)  # Control frequency (left/signal inlet)
     p.add_line(osc2, gain2, inlet=0)
     p.add_line(env2, gain2, inlet=1)
@@ -91,7 +87,10 @@ def create_parallel_voices_matrix():
     p.add_line(filter2, mixer, inlet=0)  # Add to same mixer input (sum)
 
     # Connect Voice 3 signal chain
-    p.add_line(metro3, env3)  # Trigger envelope (bang)
+    # adsr~ starts on a non-zero number, not a bang
+    gate3 = p.add_message("1")
+    p.add_line(metro3, gate3)
+    p.add_line(gate3, env3)
     p.add_line(freq3, osc3)  # Control frequency (left/signal inlet)
     p.add_line(osc3, gain3, inlet=0)
     p.add_line(env3, gain3, inlet=1)
@@ -136,7 +135,7 @@ def create_effects_chain_matrix():
 
     # Input controls - Row 0
     input_gain = p.add_floatbox(comment="Input Level", comment_pos="above")
-    delay_time = p.add_floatbox(comment="Delay (samples)", comment_pos="above")
+    delay_time = p.add_floatbox(comment="Delay smp", comment_pos="above")
     reverb_size = p.add_floatbox(comment="Reverb Size", comment_pos="above")
     master_mix = p.add_floatbox(comment="Master Mix", comment_pos="above")
 
@@ -144,19 +143,20 @@ def create_effects_chain_matrix():
     adc = p.add_textbox("adc~ 1", comment="Audio Input", comment_pos="above")
     test_osc = p.add_textbox("cycle~ 440", comment="Test Tone", comment_pos="above")
     noise_gen = p.add_textbox("noise~", comment="Noise Source", comment_pos="above")
+    # inlet 0 picks the input (0 = off); "1" selects the first at load
     input_sel = p.add_textbox(
-        "selector~ 3", comment="Input Selector", comment_pos="above"
+        "selector~ 3 1", comment="Input Selector", comment_pos="above"
     )
 
     # Effects processing - Row 2
-    input_amplifier = p.add_textbox("*~", comment="Input Amp", comment_pos="above")
+    input_amplifier = p.add_textbox("*~ 1.", comment="Input Amp", comment_pos="above")
     delay_fx = p.add_textbox(
         "delay~ 88200 44100", comment="Delay Effect", comment_pos="above"
     )
     reverb_fx = p.add_textbox(
         "comb~ 100 37 1. 0. 0.7", comment="Reverb Effect", comment_pos="above"
     )
-    final_mix = p.add_textbox("*~", comment="Final Mix", comment_pos="above")
+    final_mix = p.add_textbox("*~ 0.5", comment="Final Mix", comment_pos="above")
 
     # Outputs - Row 3
     dac = p.add_textbox("ezdac~", comment="Main Output", comment_pos="above")
@@ -165,7 +165,7 @@ def create_effects_chain_matrix():
     analyzer = p.add_textbox("spectroscope~", comment="Spectrum", comment_pos="above")
 
     # Connect Chain 1: ADC -> Input Amp -> Delay -> Final Mix -> Outputs
-    p.add_line(adc, input_sel, inlet=0)
+    p.add_line(adc, input_sel, inlet=1)  # signal inputs start at inlet 1
     p.add_line(input_sel, input_amplifier, outlet=0)
     p.add_line(input_gain, input_amplifier, inlet=1)
     p.add_line(input_amplifier, delay_fx)
@@ -174,13 +174,13 @@ def create_effects_chain_matrix():
     p.add_line(master_mix, final_mix, inlet=1)
 
     # Connect Chain 2: Test Osc -> Input Selector -> Reverb -> Final Mix
-    p.add_line(test_osc, input_sel, inlet=1)
+    p.add_line(test_osc, input_sel, inlet=2)
     p.add_line(input_sel, reverb_fx, outlet=0)
     p.add_line(reverb_size, reverb_fx, inlet=1)  # comb~ delay in ms
     p.add_line(reverb_fx, final_mix, inlet=0)
 
     # Connect Chain 3: Noise -> Input Selector
-    p.add_line(noise_gen, input_sel, inlet=2)
+    p.add_line(noise_gen, input_sel, inlet=3)
 
     # Connect outputs
     p.add_line(final_mix, dac, inlet=0)
@@ -225,7 +225,7 @@ def demonstrate_signal_chain_analysis():
     mixer = p.add_textbox("gain~ 0.33")
     filter = p.add_textbox("lores~ 1000")
     delay = p.add_textbox("delay~ 44100 22050")  # samples
-    gain = p.add_textbox("*~")
+    gain = p.add_textbox("*~ 0.5")
 
     # Outputs
     dac = p.add_textbox("ezdac~")
@@ -242,6 +242,7 @@ def demonstrate_signal_chain_analysis():
     p.add_line(delay, gain)
     p.add_line(volume, gain, inlet=1)  # Volume control
     p.add_line(gain, dac)  # Branch to DAC
+    p.add_line(gain, dac, inlet=1)  # both channels
     p.add_line(gain, scope)  # Branch to scope
 
     # Optimize layout

@@ -59,6 +59,15 @@ def test_signal_unused():
     assert codes(p) == []
 
 
+def test_recorder_progress_outlet_may_be_unused():
+    p = Patcher(validate_connections=True)
+    rec = p.add("sfrecord~")
+    p.link(p.add_message("open"), rec)
+    stereo_out(p, p.add("cycle~ 440"))
+    p.link(p.find_box("cycle~"), rec)
+    assert codes(p) == []
+
+
 @pytest.mark.parametrize("trigger", ["metro 100", "button", "t b b"])
 def test_bang_ignored_by_adsr(trigger):
     p = Patcher(validate_connections=True)
@@ -100,6 +109,57 @@ def test_number_into_metro_on_off_inlet():
     q = Patcher(validate_connections=True)
     q.link(q.add_floatparam("tempo", initial=120.0), q.add("metro 500"), inlet=1)
     q.link(q.add("toggle"), q.find_box("metro"))  # a toggle is on/off: fine
+    assert codes(q) == []
+
+
+def test_adsr_without_gate():
+    p = Patcher(validate_connections=True)
+    env = p.add("adsr~ 10 10 0.5 100")
+    stereo_out(p, env)
+    assert codes(p) == ["W-ADSR-NO-GATE"]
+    p.link(p.add_message("1"), env)
+    assert codes(p) == []
+
+
+def test_adsr_only_for_introspection_is_quiet():
+    p = Patcher(validate_connections=True)
+    p.add("adsr~")
+    assert "W-ADSR-NO-GATE" not in codes(p)
+
+
+@pytest.mark.parametrize(
+    "text", ["biquad~", "biquad~ 0 0 0 1 0", "biquad~ 0. @smooth 1"]
+)
+def test_biquad_zero(text):
+    p = Patcher(validate_connections=True)
+    bq = p.add(text)
+    p.link(p.add("noise~"), bq)
+    stereo_out(p, bq)
+    assert codes(p) == ["W-BIQUAD-ZERO"]
+
+
+@pytest.mark.parametrize("text", ["biquad~ 1. 0. 0. 0. 0.", "biquad~ 0 0.5"])
+def test_biquad_with_coefficients(text):
+    p = Patcher(validate_connections=True)
+    bq = p.add(text)
+    p.link(p.add("noise~"), bq)
+    stereo_out(p, bq)
+    assert codes(p) == []
+
+
+def test_biquad_coefficients_from_inlets_or_list():
+    p = Patcher(validate_connections=True)
+    bq = p.add("biquad~")
+    p.link(p.add("noise~"), bq)
+    p.link(p.add("sig~ 1"), bq, inlet=1)  # a0 as a signal
+    stereo_out(p, bq)
+    assert codes(p) == []
+
+    q = Patcher(validate_connections=True)
+    bq = q.add("biquad~")
+    q.link(q.add("noise~"), bq)
+    q.link(q.add_message("1. 0. 0. 0. 0."), bq)  # list sets all five
+    stereo_out(q, bq)
     assert codes(q) == []
 
 
@@ -146,10 +206,12 @@ def test_script_does_not_write_patches(tmp_path, monkeypatch):
 
 
 def test_noqa_suppresses(tmp_path):
-    body = MONO.replace('"ezdac~")', '"ezdac~")  # noqa: W-DAC-MONO')
+    body = MONO.replace('"ezdac~")', '"ezdac~")  # py2max: noqa: W-DAC-MONO')
     assert validate([script(tmp_path, body)]) == []
-    body = MONO.replace('"ezdac~")', '"ezdac~")  # noqa: W-ZERO-GAIN')
+    body = MONO.replace('"ezdac~")', '"ezdac~")  # py2max: noqa: W-ZERO-GAIN')
     assert len(validate([script(tmp_path, body)])) == 1  # other code: kept
+    body = MONO.replace('"ezdac~")', '"ezdac~")  # noqa')
+    assert len(validate([script(tmp_path, body)])) == 1  # ruff's, not ours
 
 
 def test_cord_finding_points_at_add_line(tmp_path):
