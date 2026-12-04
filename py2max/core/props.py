@@ -8,11 +8,11 @@ Regenerate with: python scripts/gen_box_props.py
 misspelled property name or a wrongly-typed value is then a type error
 rather than a key silently written into the emitted ``.maxpat``.
 
-Vocabulary: 53 curated + 793 from maxref
+Vocabulary: 54 curated + 793 from maxref
 (attributes whose ``save`` meta-attribute is 1, i.e. the ones Max persists
 into a patch) + 3 from py2max's own ``Box(...)`` calls
 + 1 seen only in the repository's .maxpat fixtures
-= 850 properties.
+= 851 properties.
 
 ``total=False`` throughout: every property is optional, which is what Max's
 format means -- an absent key and a key set to null are different things.
@@ -621,6 +621,7 @@ class BoxProps(TypedDict, total=False):
     pic: str
     pickray: int
     pictures: Sequence[str]
+    pinned: bool
     pitch_active: int
     pitchcorrection: int
     pitchdetection: int
@@ -1474,6 +1475,7 @@ class TextboxProps(TypedDict, total=False):
     pic: str
     pickray: int
     pictures: Sequence[str]
+    pinned: bool
     pitch_active: int
     pitchcorrection: int
     pitchdetection: int

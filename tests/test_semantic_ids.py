@@ -2,7 +2,9 @@
 
 from pathlib import Path
 import tempfile
-from py2max import Patcher
+import pytest
+
+from py2max import InvalidObjectError, Patcher
 
 
 def test_semantic_ids_disabled_by_default():
@@ -256,3 +258,30 @@ def test_semantic_ids_backwards_compatibility():
     assert osc2.id == "obj-2"
     assert gain.id == "obj-3"
     assert msg.id == "obj-4"
+
+
+# --- duplicate ids (M2) ------------------------------------------------------
+
+
+def test_generated_semantic_id_skips_explicit_one():
+    p = Patcher(semantic_ids=True)
+    p.add_textbox("cycle~ 220", id="cycle_1")
+    osc = p.add_textbox("cycle~ 440")
+    assert osc.id == "cycle_2"
+    assert len(p._boxes) == len(p._objects) == 2
+
+
+def test_generated_numeric_id_skips_explicit_one():
+    p = Patcher()
+    p.add_textbox("cycle~ 220", id="obj-1")
+    osc = p.add_textbox("cycle~ 440")
+    assert osc.id != "obj-1"
+    assert len(p._boxes) == len(p._objects) == 2
+
+
+def test_explicit_duplicate_id_raises():
+    p = Patcher()
+    p.add_textbox("cycle~ 220", id="osc")
+    with pytest.raises(InvalidObjectError, match="duplicate box id 'osc'"):
+        p.add_textbox("saw~ 220", id="osc")
+    assert len(p._boxes) == 1

@@ -82,6 +82,8 @@ class Box(AbstractBox):
 
         self._kwds = self._remove_none_entries(kwds)
         self._patcher: Optional["Patcher"] = self._kwds.pop("patcher", None)
+        # py2max-only, so never written to the file; Max has no such attribute
+        self._pinned = bool(self._kwds.pop("pinned", False))
 
     def _remove_none_entries(self, kwds: Mapping[str, Any]) -> Dict[str, Any]:
         """Drop keys whose value is None, at any depth.
@@ -221,6 +223,15 @@ class Box(AbstractBox):
         return int(match.group()) if match else None
 
     @property
+    def pinned(self) -> bool:
+        """True if no layout moves this box. Not saved to the file."""
+        return self._pinned
+
+    @pinned.setter
+    def pinned(self, value: bool) -> None:
+        self._pinned = bool(value)
+
+    @property
     def subpatcher(self) -> Optional["Patcher"]:
         """synonym for parent patcher object"""
         return self._patcher
@@ -233,6 +244,14 @@ class Box(AbstractBox):
             return self.__dict__["text"]
         # Otherwise get from _kwds (from programmatic creation)
         return self._kwds.get("text", "")
+
+    @text.setter
+    def text(self, value: Any) -> None:
+        """Set the box text where it is stored. Ports and maxclass are not updated."""
+        if "text" in self.__dict__:
+            self.__dict__["text"] = value
+        else:
+            self._kwds["text"] = value
 
     def set_color(
         self,

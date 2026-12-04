@@ -296,12 +296,18 @@ class MatrixLayoutManager(LayoutManager):
             # Use matrix layout (signal chains as columns, categories as rows)
             self._optimize_matrix_layout()
 
+    def _classify_all(self) -> None:
+        """Classify the current objects; removed or replaced ones drop out."""
+        self._column_assignments = {
+            obj_id: self._classify_object(obj)
+            for obj_id, obj in self.parent._objects.items()
+        }
+        self._chain_assignments = {}
+
     def _optimize_matrix_layout(self) -> None:
         """Optimize the layout by organizing objects into a signal chain matrix."""
         # Step 1: Classify all objects into categories
-        for obj_id, obj in self.parent._objects.items():
-            if obj_id not in self._column_assignments:
-                self._column_assignments[obj_id] = self._classify_object(obj)
+        self._classify_all()
 
         # Step 2: Analyze signal chains
         self._signal_chains = self._analyze_signal_chains()
@@ -318,9 +324,7 @@ class MatrixLayoutManager(LayoutManager):
     def _optimize_columnar_layout(self) -> None:
         """Optimize the layout by organizing objects into functional columns."""
         # Step 1: Classify all objects into columns
-        for obj_id, obj in self.parent._objects.items():
-            if obj_id not in self._column_assignments:
-                self._column_assignments[obj_id] = self._classify_object(obj)
+        self._classify_all()
 
         # Step 3: Apply columnar layout
         self._apply_columnar_layout()
@@ -466,9 +470,8 @@ class MatrixLayoutManager(LayoutManager):
         if not obj_ids:
             return []
 
-        # Post-order DFS from sources over the intra-column connection graph, so
-        # objects appear after the ones that feed them (signal-flow order).
-        return PatchGraph(self.parent._lines, nodes=obj_ids).topological_order()
+        # objects after the ones that feed them, ties in creation order
+        return PatchGraph(self.parent._lines, nodes=obj_ids).signal_order()
 
     def _classify_object(self, obj: AbstractBox) -> int:
         """Classify an object and assign it to the appropriate column/row.

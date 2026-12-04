@@ -65,7 +65,7 @@ filter = p.add_textbox('biquad~')
 # Specialized UI objects
 button = p.add_message('bang')
 comment = p.add_comment('This is a comment')
-number = p.add_floatbox(440.0)
+number = p.add_floatbox(comment="freq")  # first argument is a comment, not a value
 
 # Container objects
 table = p.add_table('wavetable')

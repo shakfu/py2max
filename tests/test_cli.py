@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 
 from py2max import Patcher
 from py2max import cli
@@ -446,3 +447,79 @@ def test_db_info_reads_py2max_database(tmp_path, capsys):
     assert run_cli(["db", "create", str(path), "--empty"]) == 0
     assert run_cli(["db", "info", str(path)]) == 0
     assert "Total objects: 0" in capsys.readouterr().out
+
+
+# --- error boundary (M9) -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "make, argv",
+    [
+        (lambda d: None, ["info", "{d}/missing.maxpat"]),
+        (
+            lambda d: (d / "bad.maxpat").write_text("not json"),
+            ["info", "{d}/bad.maxpat"],
+        ),
+        (lambda d: (d / "bad.db").write_text("xx"), ["db", "info", "{d}/bad.db"]),
+        (lambda d: (d / "bad.db").write_text("xx"), ["db", "search", "{d}/bad.db"]),
+    ],
+)
+def test_cli_expected_failures_give_one_line(tmp_path: Path, capsys, make, argv):
+    make(tmp_path)
+    assert run_cli([a.format(d=tmp_path) for a in argv]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("Error: ")
+    assert "Traceback" not in err
+
+
+def test_cli_db_search_needs_query(tmp_path: Path, capsys):
+    from py2max.maxref import MaxRefDB
+
+    db_path = tmp_path / "m.db"
+    MaxRefDB(db_path, auto_populate=False)
+    assert run_cli(["db", "search", str(db_path)]) == 1
+    assert "give a search query or --category" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [["db"], ["db", "cache"], ["convert"]])
+def test_cli_command_group_without_subcommand_prints_help(capsys, argv):
+    assert run_cli(argv) == 1
+    assert "usage:" in capsys.readouterr().out
+
+
+# --- layout and flow-direction choices --------------------------------------
+
+
+@pytest.mark.parametrize("layout", ["columnar", "graph:circular"])
+def test_cli_new_accepts_all_layouts(tmp_path: Path, layout):
+    path = tmp_path / "n.maxpat"
+    assert run_cli(["new", str(path), "--layout", layout]) == 0
+    assert path.exists()
+
+
+def test_cli_rejects_unknown_graph_layout(tmp_path: Path, capsys):
+    with pytest.raises(SystemExit):
+        run_cli(["new", str(tmp_path / "n.maxpat"), "--layout", "graph:nope"])
+    assert "graph:hola" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "layout, direction",
+    [("grid", "column"), ("flow", "row"), ("matrix", "vertical"), ("columnar", "row")],
+)
+def test_cli_rejects_flow_direction_layout_ignores(
+    tmp_path: Path, capsys, layout, direction
+):
+    argv = ["new", str(tmp_path / "n.maxpat"), "--layout", layout]
+    assert run_cli(argv + ["--flow-direction", direction]) == 1
+    assert "does not apply" in capsys.readouterr().err
+    assert not (tmp_path / "n.maxpat").exists()
+
+
+@pytest.mark.parametrize(
+    "layout, direction",
+    [("grid", "vertical"), ("matrix", "column"), ("flow", "vertical")],
+)
+def test_cli_accepts_matching_flow_direction(tmp_path: Path, layout, direction):
+    argv = ["new", str(tmp_path / "n.maxpat"), "--layout", layout]
+    assert run_cli(argv + ["--flow-direction", direction]) == 0

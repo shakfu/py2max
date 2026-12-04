@@ -45,6 +45,11 @@ def _is_param(box: object) -> bool:
     return mc in PARAM_MAXCLASSES or mc.startswith("live.")
 
 
+def _is_pinned(box: object) -> bool:
+    """True for a box the caller pinned (``pinned=True``): no layout moves it."""
+    return bool(getattr(box, "pinned", False))
+
+
 def _is_anchor(v: float) -> bool:
     """A default-rect coordinate that is a fraction of the window."""
     return 0.0 < v <= 1.0
@@ -136,11 +141,10 @@ class LayoutManager(AbstractLayoutManager):
 
         pad = self.pad
 
+        # right-anchored boxes step in by their width; left-anchored keep x
         if x > 0.5 * self.parent.width:
             x1 = x - (w + pad)
             x = x1 - (x1 - self.parent.width) if x1 > self.parent.width else x1
-        else:
-            x1 = x + pad
 
         y1 = y - (h + pad)
         y = y1 - (y1 - self.parent.height) if y1 > self.parent.height else y1
@@ -148,8 +152,11 @@ class LayoutManager(AbstractLayoutManager):
         return Rect(x, y, w, h)
 
     def get_relative_pos(self, rect: Rect) -> Rect:
-        """returns a relative position for the object"""
-        # Default implementation returns the same rect
+        """Returns a relative position for the object.
+
+        Subclasses override this; the base returns ``rect`` unchanged, so a
+        bare ``LayoutManager`` stacks every box at (0, 0).
+        """
         return rect
 
     def get_pos(self, maxclass: Optional[str] = None) -> Rect:
@@ -190,25 +197,32 @@ class LayoutManager(AbstractLayoutManager):
         """return rect coordinates of the parent patcher"""
         return self.parent.rect
 
-    def above(self, rect: Rect) -> Rect:
+    # Comment placement next to an object. ``size`` is the comment's own
+    # (w, h); it defaults to the object's, which suits a same-sized label.
+
+    def above(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment above the object"""
         x, y, w, h = rect
-        return Rect(x, y - h, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x, y - ch - self.comment_pad, cw, ch)
 
-    def below(self, rect: Rect) -> Rect:
+    def below(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment below the object"""
         x, y, w, h = rect
-        return Rect(x, y + h, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x, y + h + self.comment_pad, cw, ch)
 
-    def left(self, rect: Rect) -> Rect:
+    def left(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment left of the object"""
         x, y, w, h = rect
-        return Rect(x - (w + self.comment_pad), y, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x - (cw + self.comment_pad), y, cw, ch)
 
-    def right(self, rect: Rect) -> Rect:
+    def right(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment right of the object"""
         x, y, w, h = rect
-        return Rect(x + (w + self.comment_pad), y, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x + (w + self.comment_pad), y, cw, ch)
 
     def prevent_overlaps(self, min_gap: float = 10.0, max_iterations: int = 50) -> int:
         """Iteratively push overlapping objects apart.
@@ -230,6 +244,10 @@ class LayoutManager(AbstractLayoutManager):
         if len(objects) < 2:
             return 0
 
+        def order(o: Any) -> Tuple[bool, float, float]:
+            # pinned boxes first: they never move, so the others clear them
+            return (not _is_pinned(o), o.patching_rect.y, o.patching_rect.x)
+
         def overlapping(a: Rect, b: Rect) -> bool:
             return (
                 a.x < b.x + b.w + min_gap
@@ -247,9 +265,11 @@ class LayoutManager(AbstractLayoutManager):
             # pairwise push instead oscillates on dense clusters and never
             # settles. Real layout-manager output is already overlap-free, so
             # this is a safety net rather than the primary placement.
-            objects.sort(key=lambda o: (o.patching_rect.y, o.patching_rect.x))
+            objects.sort(key=order)
             moved = False
             for i in range(1, len(objects)):
+                if _is_pinned(objects[i]):
+                    continue
                 ri = objects[i].patching_rect
                 original = ri
                 for j in range(i):
@@ -279,6 +299,7 @@ class LayoutManager(AbstractLayoutManager):
             if not moved:
                 break
         else:
+            objects.sort(key=order)
             self._push_down(objects, overlapping, min_gap)
 
         return iterations_performed
@@ -287,13 +308,16 @@ class LayoutManager(AbstractLayoutManager):
     def _push_down(objects: List[Any], overlapping: Any, min_gap: float) -> None:
         """Clear overlaps the sweeps left, moving boxes down only.
 
+        ``objects`` must be in ``prevent_overlaps`` order: pinned boxes first.
+
         The sweeps can trade one overlap for another: a box pushed left is
         clamped at the margin and may land on a neighbour. Here each box, in
         reading order, drops below any earlier box it still overlaps. Every
         move increases y, so this always terminates overlap-free.
         """
-        objects.sort(key=lambda o: (o.patching_rect.y, o.patching_rect.x))
         for i in range(1, len(objects)):
+            if _is_pinned(objects[i]):
+                continue
             r = objects[i].patching_rect
             moved = True
             while moved:
@@ -334,7 +358,7 @@ class LayoutManager(AbstractLayoutManager):
         by_target: Dict[str, List[Tuple[int, Any]]] = {}
         for src_id, edges in out_edges.items():
             box = objects.get(src_id)
-            if box is None or not _is_param(box):
+            if box is None or not _is_param(box) or _is_pinned(box):
                 continue
             targets = {t for _, t in edges}
             if len(targets) != 1:
@@ -431,7 +455,17 @@ class LayoutManager(AbstractLayoutManager):
                 manager's ``align_ports``.
         """
         self._port_order_before = before = self._port_order()
+        saved = [(b, b.patching_rect) for b in self.parent._boxes if _is_pinned(b)]
         self._full_layout()
+        # Most managers place every box; put pinned ones back, then clear the
+        # boxes that landed on them.
+        moved = False
+        for box, rect in saved:
+            if box.patching_rect != rect:
+                box.patching_rect = rect
+                moved = True
+        if moved:
+            self.prevent_overlaps()
         if self.align_ports if align_ports is None else align_ports:
             self._align_ports()
         self._restore_port_order(before)
@@ -451,8 +485,8 @@ class LayoutManager(AbstractLayoutManager):
         Each box takes the x that puts its lowest connected inlet under the
         outlet feeding it; only cords from a box above qualify, in any layout.
         Window-anchored boxes (``ezdac~``) move too, keeping their y. Boxes with
-        an explicit rect never move. A move is skipped if the box or the cord
-        would hit another box.
+        an explicit rect, and pinned boxes, never move. A move is skipped if the
+        box or the cord would hit another box.
         """
         parent = self.parent
         slots: Dict[str, Any] = getattr(parent, "_auto_slots", {})
@@ -465,7 +499,11 @@ class LayoutManager(AbstractLayoutManager):
                 feeds[line.dst] = line
         rank = self._signal_rank()
         boxes = sorted(
-            (b for b in parent._boxes if b.id in slots and b.id in feeds),
+            (
+                b
+                for b in parent._boxes
+                if b.id in slots and b.id in feeds and not _is_pinned(b)
+            ),
             key=lambda b: rank[cast(str, b.id)],
         )
         for box in boxes:
@@ -506,7 +544,12 @@ class LayoutManager(AbstractLayoutManager):
         """``inlet``/``outlet`` boxes in port-number order: by x, then creation."""
         order: Dict[str, List[Any]] = {}
         for kind in ("inlet", "outlet"):
-            ports = [b for b in self.parent._boxes if object_name(b) == kind]
+            # a pinned port keeps its place, even if that renumbers ports
+            ports = [
+                b
+                for b in self.parent._boxes
+                if object_name(b) == kind and not _is_pinned(b)
+            ]
             order[kind] = sorted(ports, key=lambda b: b.patching_rect[0])
         return order
 

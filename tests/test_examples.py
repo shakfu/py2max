@@ -126,15 +126,29 @@ class TestTutorialExamples:
         # Complex system with many objects
         assert len(patch._boxes) >= 40
         assert len(patch._lines) >= 35
-        # [1( starts and [0( stops the master metro; metro has no "start"
-        metro = next(b for b in patch._boxes if b.text == "metro 500")
-        controls = sorted(
-            patch._objects[ln.src].text
-            for ln in patch._lines
-            if ln.dst == metro.id and patch._objects[ln.src].maxclass == "message"
-        )
-        assert controls == ["0", "1"]
+        boxes = patch._objects
+
+        def feeds(box, inlet):
+            return [
+                boxes[ln.src]
+                for ln in patch._lines
+                if ln.dst == box.id and ln.destination[1] == inlet
+            ]
+
+        # Only [1( and [0( reach the metro's left inlet: a number there starts
+        # or stops it, so a bang-driven "/" that outputs 0 silenced the patch
+        metro = next(b for b in patch._boxes if b.text.startswith("metro"))
+        assert sorted(b.text for b in feeds(metro, 0)) == ["0", "1"]
+        assert [b.maxclass for b in feeds(metro, 1)] == ["flonum"]  # interval
+
+        # adsr~ starts on a non-zero number; it has no bang method
+        envs = [b for b in patch._boxes if b.text.startswith("adsr~")]
+        assert len(envs) == 4
+        for env in envs:
+            assert [(b.maxclass, b.text) for b in feeds(env, 0)] == [("message", "1")]
+            assert "@maxsustain" in env.text  # nothing sends the release 0
         assert all(isinstance(b.patching_rect, Rect) for b in patch._boxes)
+        assert not [f for f in patch.lint() if f.severity == "error"]
 
 
 class TestLayoutExamples:

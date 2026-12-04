@@ -12,4 +12,4 @@ def test_itable():
 
     d = itable.to_dict()["box"]
     assert d["size"] == 128
-    assert d["table_data"] == list(range(128))
+    assert d["table_data"] == [0, *range(128)]  # Max: start index, then values

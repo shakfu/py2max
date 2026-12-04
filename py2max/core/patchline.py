@@ -51,7 +51,8 @@ class Patchline(AbstractPatchline):
             self.source[1],
             self.destination[0],
             self.destination[1],
-            self._kwds.get("order", 0),
+            # loaded patchlines keep their keys in __dict__, built ones in _kwds
+            self._kwds.get("order", self.__dict__.get("order", 0)),
         )
 
     def to_dict(self) -> Dict[str, Any]:

@@ -158,6 +158,7 @@ class AbstractPatcher(ABC):
     _pending_comments: list[tuple[str, str, Optional[str]]]
     _auto_xy: Optional[tuple[float, float]]
     _auto_slots: dict[str, tuple[float, float]]
+    _comment_owner: dict[str, tuple[str, Optional[str]]]
     # Rendered (dict) forms, populated by render() and read by serialization.
     boxes: list[dict[str, Any]]
     lines: list[dict[str, Any]]

@@ -1,14 +1,14 @@
 """Patch-level linting: structural and connection health checks.
 
 ``lint(patcher)`` returns a list of :class:`Finding`s -- errors and warnings --
-covering connection validity, out-of-range ports, orphaned patchlines,
-duplicate IDs, overlapping objects, off-canvas objects, unknown object
+covering connection validity, out-of-range ports, orphaned and duplicate
+patchlines, duplicate IDs, overlapping objects, off-canvas objects, unknown object
 classes, and inlet/outlet boxes out of creation order. It is the productized
 form of the ad-hoc checks that repeatedly caught real bugs, and the basis for
 on-by-default checking on ``save()``.
 
-Only the top-level patcher is linted; nested subpatchers have their own
-coordinate space and are left to a future recursive pass.
+Subpatchers are linted too; their findings carry the path of box ids that
+leads to them (``sub-id/obj-1``).
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ W_OVERLAP = "W-OVERLAP"
 W_OFFCANVAS = "W-OFFCANVAS"
 W_UNKNOWN_OBJECT = "W-UNKNOWN-OBJECT"
 W_PORT_ORDER = "W-PORT-ORDER"
+W_DUP_LINE = "W-DUP-LINE"
 
 
 @dataclass
@@ -165,11 +166,19 @@ def _lint_level(patcher: Any, findings: List[Finding], path: str) -> None:
                     )
                 )
 
-    # patchlines: orphans, out-of-range ports, message-type compatibility
+    # patchlines: duplicates, orphans, out-of-range ports, message types
+    seen: set[Tuple[str, int, str, int]] = set()
     for pl in patcher._lines:
         src_id, outlet = pl.source[0], _port(pl.source, 1)
         dst_id, inlet = pl.destination[0], _port(pl.destination, 1)
         line = (qid(src_id), outlet, qid(dst_id), inlet)
+        if line in seen:
+            # Max loads a repeated cord, so this warns rather than errors
+            findings.append(
+                Finding(W_DUP_LINE, WARNING, "duplicate patchline", line=line)
+            )
+            continue
+        seen.add(line)
         sb, db = by_id.get(src_id), by_id.get(dst_id)
         if sb is None or db is None:
             findings.append(

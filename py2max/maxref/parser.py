@@ -5,12 +5,13 @@ import gzip
 import json
 import os
 import platform
+import plistlib
 import re
 import threading
 from pathlib import Path
 from textwrap import fill
 from xml.etree import ElementTree
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from ..core.common import Rect
 from ..log import get_logger, log_exception, log_warning_once
@@ -49,6 +50,35 @@ def escape_bare_ampersands(text: str) -> str:
     Valid entities such as ``&amp;``, ``&quot;`` and ``&#181;`` are left intact.
     """
     return _BARE_AMP_RE.sub("&amp;", text)
+
+
+def _app_version(app: Path) -> Tuple[int, ...]:
+    """A macOS app's version from its Info.plist, as ints; ``()`` if unreadable."""
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as f:
+            version = plistlib.load(f).get("CFBundleShortVersionString", "")
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        return ()
+    return tuple(int(n) for n in re.findall(r"\d+", str(version))[:3])
+
+
+def _find_max_app(dirs: Iterable[Path]) -> Optional[Path]:
+    """The refpages of the newest Max.app in ``dirs``, or ``None``.
+
+    Looks at ``<dir>/Max*.app`` and ``<dir>/*/Max*.app`` only: a recursive
+    glob walks every app bundle, which takes seconds. Ableton's embedded Max
+    is skipped. Ties on version go to the path that sorts first.
+    """
+    found = []
+    for d in dirs:
+        for app in (*d.glob("Max*.app"), *d.glob("*/Max*.app")):
+            refpages = app / _REFPAGES_SUBPATHS[0]
+            if "Ableton" not in str(app) and refpages.is_dir():
+                found.append((app, refpages))
+    if not found:
+        return None
+    found.sort(key=lambda f: str(f[0]))
+    return max(found, key=lambda f: _app_version(f[0]))[1]
 
 
 # refpages location inside a macOS Max.app and a Windows Max install folder
@@ -121,13 +151,12 @@ class MaxRefCache:
         system = platform.system()
         if system == "Darwin":
             logger.debug("Searching for Max installation on macOS")
-            for apps in (Path("/Applications"), Path.home() / "Applications"):
-                for p in apps.glob("**/Max.app"):
-                    if "Ableton" not in str(p):
-                        refpages_path = p / _REFPAGES_SUBPATHS[0]
-                        if refpages_path.exists():
-                            logger.debug(f"Found Max refpages at: {refpages_path}")
-                            return refpages_path
+            refpages_path = _find_max_app(
+                (Path("/Applications"), Path.home() / "Applications")
+            )
+            if refpages_path:
+                logger.debug(f"Found Max refpages at: {refpages_path}")
+                return refpages_path
             logger.warning(
                 "Max installation not found in /Applications or ~/Applications"
             )

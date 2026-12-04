@@ -150,7 +150,7 @@ def test_add_table_rejects_data_keyword():
 
 def test_add_table_array_is_saved():
     box = Patcher().add_table("t", array=[1, 2, 3])
-    assert box.to_dict()["box"]["table_data"] == [1, 2, 3]
+    assert box.to_dict()["box"]["table_data"] == [0, 1, 2, 3]  # start index, values
 
 
 def test_data_is_only_known_for_dict():

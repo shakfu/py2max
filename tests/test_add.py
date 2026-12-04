@@ -174,3 +174,53 @@ def test_add_umenu_without_items():
         "b",
         ",",
     ]
+
+
+def test_add_gen_tilde_keeps_text():
+    p = Patcher()
+    box = p.add("gen~ @title foo")
+    assert box.text == "gen~ @title foo"
+    assert box.subpatcher is not None
+    assert p.add("gen~").text == "gen~"
+
+
+def test_add_str_rejects_extra_positional():
+    with pytest.raises(TypeError, match="no further positional"):
+        Patcher().add("cycle~", 440)
+
+
+def test_box_text_setter_built_and_loaded():
+    from py2max import Box
+
+    p = Patcher()
+    built = p.add_textbox("cycle~ 440")
+    built.text = "cycle~ 220"
+    assert built.to_dict()["box"]["text"] == "cycle~ 220"
+
+    loaded = Box.from_dict(
+        {
+            "id": "x",
+            "maxclass": "newobj",
+            "text": "gain~",
+            "patching_rect": [0, 0, 40, 22],
+        }
+    )
+    loaded.text = "gain~ 2"
+    assert loaded.text == "gain~ 2"
+    assert loaded.to_dict()["box"]["text"] == "gain~ 2"
+
+
+def test_loaded_patchline_keeps_order():
+    from py2max.core.patchline import Patchline
+
+    pl = Patchline.from_dict({"source": ["a", 0], "destination": ["b", 1], "order": 2})
+    assert pl.to_tuple() == ("a", 0, "b", 1, 2)
+
+
+def test_unknown_layout_raises_layout_error():
+    from py2max import LayoutError
+
+    with pytest.raises(LayoutError, match="layout 'nope'"):
+        Patcher(layout="nope")
+    with pytest.raises(NotImplementedError):  # earlier callers still catch it
+        Patcher(layout="nope")

@@ -207,6 +207,11 @@ class MaxRefDB:
                 self._conn.rollback()
                 raise
         else:
+            if self.db_path == ":memory:":
+                # reconnecting would open a new, empty database
+                raise sqlite3.ProgrammingError(
+                    "Cannot operate on a closed in-memory MaxRefDB."
+                )
             # Use new connection for file-based databases
             if self._read_only:
                 uri = Path(self.db_path).resolve().as_uri() + "?mode=ro"
@@ -1044,29 +1049,40 @@ class MaxRefDB:
             cursor.execute(sql, params)
             return [row["name"] for row in cursor.fetchall()]
 
-    def by_category(self, category: str) -> List[str]:
-        """Get all objects in a category
-
-        Args:
-            category: Category name
-
-        Returns:
-            List of object names
-        """
+    def _category_rows(self) -> List[Tuple[str, List[str]]]:
+        """(name, [category, ...]) per object; maxref stores a comma-separated list."""
         with self._get_cursor() as cursor:
             cursor.execute(
-                "SELECT name FROM objects WHERE category = ? ORDER BY name", (category,)
+                "SELECT name, category FROM objects WHERE category IS NOT NULL ORDER BY name"
             )
-            return [row["name"] for row in cursor.fetchall()]
+            return [
+                (
+                    row["name"],
+                    [p.strip() for p in row["category"].split(",") if p.strip()],
+                )
+                for row in cursor.fetchall()
+            ]
+
+    def by_category(self, category: str) -> List[str]:
+        """Names of objects in ``category``, case ignored.
+
+        ``category`` matches one of an object's categories ("MSP Synthesis") or
+        its leading word ("MSP" matches "MSP Synthesis" and "MSP Delays").
+        """
+        want = category.strip().casefold()
+        return [
+            name
+            for name, parts in self._category_rows()
+            if any(
+                p.casefold() == want or p.casefold().startswith(want + " ")
+                for p in parts
+            )
+        ]
 
     @property
     def categories(self) -> List[str]:
-        """All unique categories in database"""
-        with self._get_cursor() as cursor:
-            cursor.execute(
-                "SELECT DISTINCT category FROM objects WHERE category IS NOT NULL ORDER BY category"
-            )
-            return [row["category"] for row in cursor.fetchall()]
+        """All single categories in the database, sorted."""
+        return sorted({p for _, parts in self._category_rows() for p in parts})
 
     @property
     def count(self) -> int:

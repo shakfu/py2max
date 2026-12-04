@@ -504,6 +504,28 @@ class TestMaxRefDB:
         categories = db.categories
         assert len(categories) == 3
 
+    def test_category_lists_are_split_and_prefixes_match(self):
+        """M12: maxref stores "MSP Synthesis" or "MSP Delays, Multichannel"."""
+        db = MaxRefDB(":memory:", auto_populate=False)
+        for name, category in [
+            ("cycle~", "MSP Synthesis"),
+            ("mc.delay~", "MSP Delays, Multichannel"),
+            ("jit.op", "Jitter Math"),
+            ("metro", "Timing"),
+        ]:
+            db.insert_object(name, {"name": name, "category": category})
+        assert db.by_category("MSP") == ["cycle~", "mc.delay~"]
+        assert db.by_category("msp delays") == ["mc.delay~"]
+        assert db.by_category("Multichannel") == ["mc.delay~"]
+        assert db.by_category("MS") == []
+        assert db.categories == [
+            "Jitter Math",
+            "MSP Delays",
+            "MSP Synthesis",
+            "Multichannel",
+            "Timing",
+        ]
+
     def test_export_import_json(self):
         """Test exporting and importing database as JSON"""
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -983,3 +1005,12 @@ def test_auto_populate_logs_rather_than_prints(monkeypatch, caplog):
 
     assert any("initializing py2max cache" in r.message for r in caplog.records)
     assert any("cache ready" in r.message for r in caplog.records)
+
+
+def test_closed_memory_db_raises():
+    import sqlite3
+
+    db = MaxRefDB(":memory:", auto_populate=False)
+    db.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        "cycle~" in db

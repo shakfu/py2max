@@ -112,22 +112,26 @@ class FlowLayoutManager(LayoutManager):
     def _shortest_path_levels(
         connections: Dict[str, Dict[str, List[str]]],
     ) -> Dict[str, int]:
-        sources = [o for o, c in connections.items() if not c["inputs"]]
-        if not sources and connections:
-            fewest = min(len(c["inputs"]) for c in connections.values())
-            sources = [o for o, c in connections.items() if len(c["inputs"]) == fewest]
         levels: Dict[str, int] = {}
-        frontier, level = sources, 0
-        while frontier:
-            nxt: List[str] = []
-            for obj_id in frontier:
-                if obj_id not in levels:
-                    levels[obj_id] = level
-                    nxt.extend(
-                        o for o in connections[obj_id]["outputs"] if o not in levels
-                    )
-            frontier, level = sorted(set(nxt)), level + 1
-        return levels
+        frontier = [o for o, c in connections.items() if not c["inputs"]]
+        while True:
+            level = 0
+            while frontier:
+                nxt: List[str] = []
+                for obj_id in frontier:
+                    if obj_id not in levels:
+                        levels[obj_id] = level
+                        nxt.extend(
+                            o for o in connections[obj_id]["outputs"] if o not in levels
+                        )
+                frontier, level = sorted(set(nxt)), level + 1
+            # A cycle with no source of its own is unreached: seed it from its
+            # first box with the fewest inputs, rather than leave it on the
+            # "unconnected" level. One seed, so the cycle still spreads out.
+            rest = {o: c for o, c in connections.items() if o not in levels}
+            if not rest:
+                return levels
+            frontier = [min(rest, key=lambda o: len(rest[o]["inputs"]))]
 
     @staticmethod
     def _back_edges(

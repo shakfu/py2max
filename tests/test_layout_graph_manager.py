@@ -258,3 +258,30 @@ def test_layered_layouts_run_top_to_bottom(algorithm):
     p.optimize_layout()
     y = {b.id: b.patching_rect[1] for b in p._boxes}
     assert all(y[ln.src] < y[ln.dst] for ln in p._lines)
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("hola_graph") is None, reason="hola-graph not installed"
+)
+def test_hola_survives_self_loop():
+    """L8: a self-loop reached do_hola, whose C++ assertion killed the process.
+
+    Run in a subprocess, since a regression aborts the interpreter.
+    """
+    import subprocess
+    import sys
+
+    code = (
+        "from py2max import Patcher\n"
+        "p = Patcher(layout='graph:hola')\n"
+        # a box whose only cord is to itself: the shape that aborted
+        "a = p.add_textbox('+ 1'); p.add_line(a, a)\n"
+        "b = p.add_textbox('t b b'); c = p.add_textbox('print')\n"
+        "p.add_line(b, c); p.add_line(b, b, outlet=1)\n"
+        "p.optimize_layout(); print('ok')\n"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "ok"

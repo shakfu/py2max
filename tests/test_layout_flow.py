@@ -285,3 +285,20 @@ def test_layout_flow_vertical_complex():
     assert gain_x_diff > 0, "Gains should have different x positions"
 
     p.save()
+
+
+def test_sourceless_cycle_spreads_over_levels():
+    """A cycle with no source of its own went to the 'unconnected' level."""
+    for with_source in (True, False):
+        p = Patcher(layout="flow", validate_connections=True)
+        a = p.add_textbox("+ 1")
+        b = p.add_textbox("+ 2")
+        c = p.add_textbox("+ 3")
+        if with_source:
+            p.add_line(p.add_textbox("t b"), p.add_textbox("print"))
+        p.add_line(a, b)
+        p.add_line(b, c)
+        p.add_line(c, a, inlet=1)
+        p.optimize_layout()
+        xs = [box.patching_rect.x for box in (a, b, c)]
+        assert xs[0] < xs[1] < xs[2], (with_source, xs)

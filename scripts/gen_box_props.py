@@ -143,6 +143,9 @@ CURATED: Dict[str, str] = {
     # BoxFactoryMixin._textbox_helper); not in maxref, but they reach the file.
     "rnbo_classname": "str",
     "rnbo_extra_attributes": "Dict[str, Any]",
+    # py2max-only: Box.__init__ takes it out of the keywords, so it never
+    # reaches the file. No layout moves a pinned box.
+    "pinned": "bool",
 }
 
 # maxref ``type`` -> python annotation for a scalar (``size`` == 1).

@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Set
 from py2max.core.abstract import AbstractPatcher
 from py2max.core.common import Rect
 
-from .base import LayoutManager, _is_anchor
+from .base import LayoutManager, _is_anchor, _is_pinned
 from .graph import PatchGraph
 
 
@@ -117,7 +117,10 @@ class GridLayoutManager(LayoutManager):
         movable = [
             (b.id, b)
             for b in parent._boxes
-            if b.id is not None and b.id in slots and not self._is_anchored(b.maxclass)
+            if b.id is not None
+            and b.id in slots
+            and not self._is_anchored(b.maxclass)
+            and not _is_pinned(b)
         ]
         if len(movable) < 2:
             return
@@ -305,9 +308,11 @@ class GridLayoutManager(LayoutManager):
         # Group objects by type
         type_groups: Dict[str, Set[str]] = {}
 
-        for obj_id in cluster:
-            obj = self.parent._objects.get(obj_id)
-            if obj:
+        # box order, not set order: subclusters of equal size keep this order
+        # through the size sort, so set order made output depend on the hash seed
+        for obj in self.parent._boxes:
+            if obj.id in cluster:
+                obj_id = obj.id
                 # Group by maxclass
                 obj_type = obj.maxclass
                 if obj_type not in type_groups:

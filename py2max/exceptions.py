@@ -80,7 +80,8 @@ class InvalidConnectionError(ValidationError):
     connection is attempted, such as:
     - Connecting to a non-existent inlet or outlet
     - Connecting incompatible signal types
-    - Creating duplicate connections
+
+    A duplicate connection is accepted; ``lint()`` reports it as ``W-DUP-LINE``.
 
     Attributes:
         src: Source object identifier.
@@ -197,8 +198,11 @@ class ConfigurationError(Py2MaxError):
     """
 
 
-class LayoutError(ConfigurationError):
+class LayoutError(ConfigurationError, NotImplementedError):
     """Raised when layout manager encounters an error.
+
+    Also a ``NotImplementedError``, which ``set_layout_mgr`` raised for an
+    unknown layout before this class was used, so existing handlers still work.
 
     Examples:
     - Unknown layout type

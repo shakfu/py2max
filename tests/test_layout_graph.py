@@ -61,22 +61,6 @@ def test_connected_components():
     assert len(comps) == 3
 
 
-def test_topological_order_is_post_order_from_sources():
-    # Post-order DFS from the source without reversal: a node's successors are
-    # emitted before the node, so the sink comes first (this is the exact
-    # ordering the matrix column-sort has always produced).
-    g = PatchGraph([_line("a", "b"), _line("b", "c")], nodes=["c", "b", "a"])
-    assert g.topological_order() == ["c", "b", "a"]
-
-
-def test_topological_order_disconnected_appended():
-    g = PatchGraph([_line("a", "b")], nodes=["a", "b", "z"])
-    order = g.topological_order()
-    # successor 'b' is emitted before its predecessor 'a'
-    assert order.index("b") < order.index("a")
-    assert "z" in order
-
-
 def test_signal_order_sources_first_ties_by_node_order():
     # created inlet, outlet, mul; wired inlet -> mul -> outlet
     g = PatchGraph(

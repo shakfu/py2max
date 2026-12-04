@@ -186,7 +186,12 @@ class GraphLayoutManager(LayoutManager):
                 x, y, w, h = self._box_xywh(box)
                 nodes[box.id] = Node.allocate(x, y, w, h)
                 graph.add_node(nodes[box.id])
-            edges = [ln for ln in lines if ln.src in ids and ln.dst in ids]
+            # a self-loop makes do_hola abort the process (C++ assertion)
+            edges = [
+                ln
+                for ln in lines
+                if ln.src in ids and ln.dst in ids and ln.src != ln.dst
+            ]
             for line in edges:
                 graph.add_edge(nodes[line.src], nodes[line.dst])
             if edges:

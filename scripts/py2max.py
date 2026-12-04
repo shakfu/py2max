@@ -1,7 +1,7 @@
 """py2max: a pure python library to generate .maxpat patcher files.
 
 GENERATED FILE -- DO NOT EDIT BY HAND.
-py2max 0.6.0, generated from f0e2987 (working tree modified)
+py2max 0.6.0, generated from 3a3f8d6 (working tree modified)
 Regenerate with: python scripts/build_single_file.py
 
 This is the single-file edition: the package's core object model, layout
@@ -161,7 +161,8 @@ class InvalidConnectionError(ValidationError):
     connection is attempted, such as:
     - Connecting to a non-existent inlet or outlet
     - Connecting incompatible signal types
-    - Creating duplicate connections
+
+    A duplicate connection is accepted; ``lint()`` reports it as ``W-DUP-LINE``.
 
     Attributes:
         src: Source object identifier.
@@ -278,8 +279,11 @@ class ConfigurationError(Py2MaxError):
     """
 
 
-class LayoutError(ConfigurationError):
+class LayoutError(ConfigurationError, NotImplementedError):
     """Raised when layout manager encounters an error.
+
+    Also a ``NotImplementedError``, which ``set_layout_mgr`` raised for an
+    unknown layout before this class was used, so existing handlers still work.
 
     Examples:
     - Unknown layout type
@@ -1818,6 +1822,7 @@ class BoxProps(TypedDict, total=False):
     pic: str
     pickray: int
     pictures: Sequence[str]
+    pinned: bool
     pitch_active: int
     pitchcorrection: int
     pitchdetection: int
@@ -2671,6 +2676,7 @@ class TextboxProps(TypedDict, total=False):
     pic: str
     pickray: int
     pictures: Sequence[str]
+    pinned: bool
     pitch_active: int
     pitchcorrection: int
     pitchdetection: int
@@ -3097,6 +3103,7 @@ class AbstractPatcher(ABC):
     _pending_comments: list[tuple[str, str, Optional[str]]]
     _auto_xy: Optional[tuple[float, float]]
     _auto_slots: dict[str, tuple[float, float]]
+    _comment_owner: dict[str, tuple[str, Optional[str]]]
     # Rendered (dict) forms, populated by render() and read by serialization.
     boxes: list[dict[str, Any]]
     lines: list[dict[str, Any]]
@@ -5367,6 +5374,8 @@ class Box(AbstractBox):
 
         self._kwds = self._remove_none_entries(kwds)
         self._patcher: Optional["Patcher"] = self._kwds.pop("patcher", None)
+        # py2max-only, so never written to the file; Max has no such attribute
+        self._pinned = bool(self._kwds.pop("pinned", False))
 
     def _remove_none_entries(self, kwds: Mapping[str, Any]) -> Dict[str, Any]:
         """Drop keys whose value is None, at any depth.
@@ -5504,6 +5513,15 @@ class Box(AbstractBox):
         return int(match.group()) if match else None
 
     @property
+    def pinned(self) -> bool:
+        """True if no layout moves this box. Not saved to the file."""
+        return self._pinned
+
+    @pinned.setter
+    def pinned(self, value: bool) -> None:
+        self._pinned = bool(value)
+
+    @property
     def subpatcher(self) -> Optional["Patcher"]:
         """synonym for parent patcher object"""
         return self._patcher
@@ -5516,6 +5534,14 @@ class Box(AbstractBox):
             return self.__dict__["text"]
         # Otherwise get from _kwds (from programmatic creation)
         return self._kwds.get("text", "")
+
+    @text.setter
+    def text(self, value: Any) -> None:
+        """Set the box text where it is stored. Ports and maxclass are not updated."""
+        if "text" in self.__dict__:
+            self.__dict__["text"] = value
+        else:
+            self._kwds["text"] = value
 
     def set_color(
         self,
@@ -5680,7 +5706,8 @@ class Patchline(AbstractPatchline):
             self.source[1],
             self.destination[0],
             self.destination[1],
-            self._kwds.get("order", 0),
+            # loaded patchlines keep their keys in __dict__, built ones in _kwds
+            self._kwds.get("order", self.__dict__.get("order", 0)),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -6006,6 +6033,28 @@ SAVED_BOX_ATTRS: Dict[str, FrozenSet[str]] = {
 }
 
 
+def _table_data(array: Optional[List[Union[int, float]]]) -> List[Union[int, float]]:
+    """``array`` as Max saves a table's contents: start index 0, then values.
+
+    Without the leading index Max reads the first value as the start index,
+    so ``[60, 62, 64]`` loads as an all-zero table.
+    """
+    return [0, *array] if array else []
+
+
+def _with_defaults(kwds: Dict[str, Any], defaults: Dict[str, Any]) -> None:
+    """Fill ``kwds`` from ``defaults`` in place; the caller's values win.
+
+    ``saved_object_attributes`` is merged key by key, so passing one attribute
+    keeps the others' defaults.
+    """
+    for key, value in defaults.items():
+        if key == "saved_object_attributes" and isinstance(kwds.get(key), dict):
+            kwds[key] = {**value, **kwds[key]}
+        else:
+            kwds.setdefault(key, value)
+
+
 def unknown_attrs(name: str, keys: Iterable[str]) -> List[str]:
     """The ``keys`` that are not known attributes of Max object ``name``.
 
@@ -6062,8 +6111,25 @@ class BoxFactoryMixin(AbstractPatcher):
         comment: Optional[str] = None,
         comment_pos: Optional[str] = None,
     ) -> "Box":
-        """registers the box and adds it to the patcher"""
+        """Register ``box`` and add it to the patcher.
 
+        Raises:
+            InvalidObjectError: another box already has ``box.id``.
+        """
+        assert box.id, f"object {box} must have an id"
+        if box.id in self._objects:
+            raise InvalidObjectError(
+                f"duplicate box id {box.id!r}", object_id=box.id, maxclass=box.maxclass
+            )
+        return self._register_box(box, comment, comment_pos)
+
+    def _register_box(
+        self,
+        box: "Box",
+        comment: Optional[str] = None,
+        comment_pos: Optional[str] = None,
+    ) -> "Box":
+        """``add_box`` without the duplicate-id check; ``replace`` reuses an id."""
         assert box.id, f"object {box} must have an id"
         if self._validate_attrs:
             self._validate_box_attrs(box)
@@ -6144,6 +6210,9 @@ class BoxFactoryMixin(AbstractPatcher):
         ensuring comments stay properly positioned relative to their associated boxes.
         """
 
+        if not isinstance(comment, str):
+            # e.g. add_floatbox(0.5): the first positional is the comment
+            raise TypeError(f"comment must be a str, got {comment!r}")
         if comment_pos:
             assert comment_pos in [
                 "above",
@@ -6167,36 +6236,37 @@ class BoxFactoryMixin(AbstractPatcher):
             if box_id not in self._objects:
                 continue  # Skip if box was removed
 
-            box = self._objects[box_id]
-            rect = box.patching_rect
-            x, y, w, h = rect
-
-            # Adjust rect height if needed
-            if h != self._layout_mgr.box_height:
-                if box.maxclass in maxref.MAXCLASS_DEFAULTS:
-                    dh: float = 0.0
-                    _, _, _, dh = maxref.MAXCLASS_DEFAULTS[box.maxclass][
-                        "patching_rect"
-                    ]
-                    rect = Rect(x, y, w, dh)
-                else:
-                    h = self._layout_mgr.box_height
-                    rect = Rect(x, y, w, h)
-
-            # Calculate comment position
-            if comment_pos:
-                patching_rect = getattr(self._layout_mgr, comment_pos)(rect)
-            else:
-                patching_rect = self._layout_mgr.above(rect)
-
-            # Create the comment with appropriate justification
-            if comment_pos == "left":  # special case
-                self.add_comment(comment_text, patching_rect, justify="right")
-            else:
-                self.add_comment(comment_text, patching_rect)
+            # Sized by its own text, not the owner: an owner-sized comment
+            # above a scope~ starts 130 px up, off the canvas.
+            size = (box_width_for(comment_text, 1), self._layout_mgr.box_height)
+            rect = self._comment_rect(self._objects[box_id], size, comment_pos)
+            justify = "right" if comment_pos == "left" else None
+            comment = self.add_comment(comment_text, rect, justify=justify)
+            assert comment.id
+            self._comment_owner[comment.id] = (box_id, comment_pos)
 
         # Clear pending comments after processing
         self._pending_comments.clear()
+
+    def _comment_rect(
+        self, owner: AbstractBox, size: tuple[float, float], comment_pos: Optional[str]
+    ) -> Rect:
+        """Where a comment of ``size`` goes beside ``owner``."""
+        place = getattr(self._layout_mgr, comment_pos or "above")
+        return cast(Rect, place(Rect(*owner.patching_rect[:4]), size))
+
+    def _place_owned_comments(self) -> None:
+        """Put each associated comment back beside its owner after a layout."""
+        for comment_id, (box_id, comment_pos) in list(self._comment_owner.items()):
+            comment = self._objects.get(comment_id)
+            owner = self._objects.get(box_id)
+            if comment is None or owner is None:
+                del self._comment_owner[comment_id]
+                continue
+            if getattr(comment, "pinned", False):
+                continue
+            size = (comment.patching_rect[2], comment.patching_rect[3])
+            comment.patching_rect = self._comment_rect(owner, size, comment_pos)
 
     def add_patchline_by_index(
         self, src_id: str, dst_id: str, dst_inlet: int = 0, src_outlet: int = 0
@@ -6408,7 +6478,12 @@ class BoxFactoryMixin(AbstractPatcher):
         kwds = self._textbox_helper(_maxclass, kwds)
 
         auto_rect = patching_rect is None
-        layout_rect = self.get_pos(maxclass) if maxclass else self.get_pos()
+        # get_pos() only for a layout-placed box: it advances the grid and
+        # marks the next added box as layout-placed (see add_box)
+        if patching_rect is None:
+            layout_rect = self.get_pos(maxclass) if maxclass else self.get_pos()
+        else:
+            layout_rect = patching_rect
         if patching_rect is None and maxclass in ("inlet", "outlet"):
             layout_rect = self._right_of_ports(maxclass, layout_rect)
         if patching_rect is None and defaults and defaults.get("patching_rect"):
@@ -6588,6 +6663,11 @@ class BoxFactoryMixin(AbstractPatcher):
         """type-handler for str values in `add`"""
 
         assert isinstance(value, str)
+        if args:  # the text carries the arguments; anything else was dropped
+            raise TypeError(
+                f"add({value!r}, ...) takes no further positional arguments; "
+                "put object arguments in the text and options in keywords"
+            )
 
         maxclass, *text = value.split()
         txt = " ".join(text)
@@ -6600,7 +6680,7 @@ class BoxFactoryMixin(AbstractPatcher):
         if maxclass == "p":
             return self._dispatch(self.add_subpatcher, value, kwds)
         if maxclass == "gen~":
-            return self.add_gen_tilde(**kwds)
+            return self._dispatch(self.add_gen_tilde, txt or None, kwds)
         if maxclass == "gen.codebox~":
             # Tail is the gen code. value.split() collapses whitespace, so this
             # shortcut suits single-line/`;`-terminated code; for multi-line
@@ -7250,6 +7330,13 @@ class BoxFactoryMixin(AbstractPatcher):
         self._pending_comments = [
             pc for pc in self._pending_comments if pc[0] != box_id
         ]
+        self._auto_slots.pop(box_id, None)
+        # its comments stay, as ordinary comments; a removed comment drops out
+        self._comment_owner = {
+            cid: owner
+            for cid, owner in self._comment_owner.items()
+            if cid != box_id and owner[0] != box_id
+        }
         return cast(Optional["Box"], target)
 
     # alias for remove_box
@@ -7297,7 +7384,10 @@ class BoxFactoryMixin(AbstractPatcher):
                 new.id = self.get_id(new.maxclass)
             _, _, nw, nh = new.patching_rect
             new.patching_rect = Rect(ox, oy, nw, nh)
-            new_box = self.add_box(new)
+            if new.id == old_id:
+                new_box = self._register_box(new)
+            else:
+                new_box = self.add_box(new)
         else:
             new_box = self.add_textbox(new, **kwds)
             _, _, nw, nh = new_box.patching_rect
@@ -7324,12 +7414,26 @@ class BoxFactoryMixin(AbstractPatcher):
 
         # Drop the old box and move the replacement into its original slot so
         # ordering is preserved (add_* had appended it at the end).
-        del self._objects[old_id]
+        if new_id != old_id:
+            del self._objects[old_id]
         self._boxes.remove(new_box)  # drop the end-appended copy
         self._boxes[box_idx] = new_box  # overwrite old_box in its slot
         if node_idx is not None:
-            self._node_ids.remove(new_id)
+            # drop the end-appended entry, then take old's place
+            last = len(self._node_ids) - 1 - self._node_ids[::-1].index(new_id)
+            del self._node_ids[last]
             self._node_ids[node_idx] = new_id
+
+        # The replacement inherits old's provenance: layout-placed in old's
+        # slot, or explicit if old was, not the fresh slot add_* recorded.
+        slot = self._auto_slots.pop(old_id, None)
+        self._auto_slots.pop(new_id, None)
+        if slot is not None:
+            self._auto_slots[new_id] = slot
+        self._comment_owner = {
+            cid: (new_id if bid == old_id else bid, pos)
+            for cid, (bid, pos) in self._comment_owner.items()
+        }
 
         return new_box
 
@@ -7559,7 +7663,7 @@ class BoxFactoryMixin(AbstractPatcher):
                 "count": len(dictionary.keys()),
                 "data": [{"key": k, "value": v} for k, v in dictionary.items()],  # type: ignore
             }
-        kwds.update(extra)
+        _with_defaults(kwds, extra)
         return self.add_box(
             Box(
                 id=id or self.get_id("coll"),
@@ -7588,7 +7692,15 @@ class BoxFactoryMixin(AbstractPatcher):
         comment_pos: Optional[str] = None,
         **kwds: Any,
     ) -> "Box":
-        """Add a dict object with option to pre-populate from a py dictionary."""
+        """Add a dict object with option to pre-populate from a py dictionary.
+
+        The contents go in ``dictionary=``; ``data=`` (the saved key) is
+        accepted too.
+        """
+        if "data" in kwds:
+            if dictionary is not None:
+                raise TypeError("add_dict() takes dictionary= or data=, not both")
+            dictionary = kwds.pop("data")
         extra = {
             "saved_object_attributes": {
                 "embed": embed,
@@ -7597,7 +7709,7 @@ class BoxFactoryMixin(AbstractPatcher):
             },
             "data": dictionary or {},
         }
-        kwds.update(extra)
+        _with_defaults(kwds, extra)
         return self.add_box(
             Box(
                 id=id or self.get_id("dict"),
@@ -7641,12 +7753,10 @@ class BoxFactoryMixin(AbstractPatcher):
                 "showeditor": 0,
                 "size": len(array) if array else 128,
             },
-            # "showeditor": 0,
-            # 'size': kwds.get('size', 128),
-            "table_data": array or [],
+            "table_data": _table_data(array),
             "editor_rect": [100.0, 100.0, 300.0, 300.0],
         }
-        kwds.update(extra)
+        _with_defaults(kwds, extra)
         table_type = "table~" if tilde else "table"
         return self.add_box(
             Box(
@@ -7711,9 +7821,9 @@ class BoxFactoryMixin(AbstractPatcher):
         extra = {
             "range": kwds.get("range", 128),
             "size": len(array) if array else 128,
-            "table_data": array or [],
+            "table_data": _table_data(array),
         }
-        kwds.update(extra)
+        _with_defaults(kwds, extra)
         return self.add_box(
             Box(
                 id=id or self.get_id("itable"),
@@ -8001,41 +8111,6 @@ class PatchGraph:
                     heapq.heappush(ready, (index[members[b][0]], b))
         return result
 
-    def topological_order(self) -> List[str]:
-        """Post-order DFS from source nodes, giving a signal-flow ordering.
-
-        Sources (no incoming edge within the graph) are visited first; each
-        node's successors (sorted for determinism) are emitted before the node
-        itself; any nodes unreached by that pass are appended in node order.
-        Mirrors the per-column ordering the matrix manager relied on.
-        """
-        out = {n: set(succ) for n, succ in self.out_lists().items()}
-        indegree_targets: Set[str] = set()
-        for succ in out.values():
-            indegree_targets |= succ
-
-        visited: Set[str] = set()
-        result: List[str] = []
-
-        def dfs(node: str) -> None:
-            if node in visited:
-                return
-            visited.add(node)
-            for succ in sorted(out.get(node, set())):
-                dfs(succ)
-            result.append(node)
-
-        sources = [n for n in self.nodes if n not in indegree_targets]
-        if not sources:
-            sources = list(self.nodes)
-        for source in sources:
-            dfs(source)
-
-        for node in self.nodes:
-            if node not in result:
-                result.append(node)
-        return result
-
 
 # --------------------------------------------------------------------------
 # py2max/layout/base.py
@@ -8072,6 +8147,11 @@ def _is_param(box: object) -> bool:
     """True for a value/UI control that parameterizes another object."""
     mc = getattr(box, "maxclass", "") or ""
     return mc in PARAM_MAXCLASSES or mc.startswith("live.")
+
+
+def _is_pinned(box: object) -> bool:
+    """True for a box the caller pinned (``pinned=True``): no layout moves it."""
+    return bool(getattr(box, "pinned", False))
 
 
 def _is_anchor(v: float) -> bool:
@@ -8165,11 +8245,10 @@ class LayoutManager(AbstractLayoutManager):
 
         pad = self.pad
 
+        # right-anchored boxes step in by their width; left-anchored keep x
         if x > 0.5 * self.parent.width:
             x1 = x - (w + pad)
             x = x1 - (x1 - self.parent.width) if x1 > self.parent.width else x1
-        else:
-            x1 = x + pad
 
         y1 = y - (h + pad)
         y = y1 - (y1 - self.parent.height) if y1 > self.parent.height else y1
@@ -8177,8 +8256,11 @@ class LayoutManager(AbstractLayoutManager):
         return Rect(x, y, w, h)
 
     def get_relative_pos(self, rect: Rect) -> Rect:
-        """returns a relative position for the object"""
-        # Default implementation returns the same rect
+        """Returns a relative position for the object.
+
+        Subclasses override this; the base returns ``rect`` unchanged, so a
+        bare ``LayoutManager`` stacks every box at (0, 0).
+        """
         return rect
 
     def get_pos(self, maxclass: Optional[str] = None) -> Rect:
@@ -8219,25 +8301,32 @@ class LayoutManager(AbstractLayoutManager):
         """return rect coordinates of the parent patcher"""
         return self.parent.rect
 
-    def above(self, rect: Rect) -> Rect:
+    # Comment placement next to an object. ``size`` is the comment's own
+    # (w, h); it defaults to the object's, which suits a same-sized label.
+
+    def above(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment above the object"""
         x, y, w, h = rect
-        return Rect(x, y - h, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x, y - ch - self.comment_pad, cw, ch)
 
-    def below(self, rect: Rect) -> Rect:
+    def below(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment below the object"""
         x, y, w, h = rect
-        return Rect(x, y + h, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x, y + h + self.comment_pad, cw, ch)
 
-    def left(self, rect: Rect) -> Rect:
+    def left(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment left of the object"""
         x, y, w, h = rect
-        return Rect(x - (w + self.comment_pad), y, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x - (cw + self.comment_pad), y, cw, ch)
 
-    def right(self, rect: Rect) -> Rect:
+    def right(self, rect: Rect, size: Optional[Tuple[float, float]] = None) -> Rect:
         """Return a position of a comment right of the object"""
         x, y, w, h = rect
-        return Rect(x + (w + self.comment_pad), y, w, h)
+        cw, ch = size or (w, h)
+        return Rect(x + (w + self.comment_pad), y, cw, ch)
 
     def prevent_overlaps(self, min_gap: float = 10.0, max_iterations: int = 50) -> int:
         """Iteratively push overlapping objects apart.
@@ -8259,6 +8348,10 @@ class LayoutManager(AbstractLayoutManager):
         if len(objects) < 2:
             return 0
 
+        def order(o: Any) -> Tuple[bool, float, float]:
+            # pinned boxes first: they never move, so the others clear them
+            return (not _is_pinned(o), o.patching_rect.y, o.patching_rect.x)
+
         def overlapping(a: Rect, b: Rect) -> bool:
             return (
                 a.x < b.x + b.w + min_gap
@@ -8276,9 +8369,11 @@ class LayoutManager(AbstractLayoutManager):
             # pairwise push instead oscillates on dense clusters and never
             # settles. Real layout-manager output is already overlap-free, so
             # this is a safety net rather than the primary placement.
-            objects.sort(key=lambda o: (o.patching_rect.y, o.patching_rect.x))
+            objects.sort(key=order)
             moved = False
             for i in range(1, len(objects)):
+                if _is_pinned(objects[i]):
+                    continue
                 ri = objects[i].patching_rect
                 original = ri
                 for j in range(i):
@@ -8308,6 +8403,7 @@ class LayoutManager(AbstractLayoutManager):
             if not moved:
                 break
         else:
+            objects.sort(key=order)
             self._push_down(objects, overlapping, min_gap)
 
         return iterations_performed
@@ -8316,13 +8412,16 @@ class LayoutManager(AbstractLayoutManager):
     def _push_down(objects: List[Any], overlapping: Any, min_gap: float) -> None:
         """Clear overlaps the sweeps left, moving boxes down only.
 
+        ``objects`` must be in ``prevent_overlaps`` order: pinned boxes first.
+
         The sweeps can trade one overlap for another: a box pushed left is
         clamped at the margin and may land on a neighbour. Here each box, in
         reading order, drops below any earlier box it still overlaps. Every
         move increases y, so this always terminates overlap-free.
         """
-        objects.sort(key=lambda o: (o.patching_rect.y, o.patching_rect.x))
         for i in range(1, len(objects)):
+            if _is_pinned(objects[i]):
+                continue
             r = objects[i].patching_rect
             moved = True
             while moved:
@@ -8363,7 +8462,7 @@ class LayoutManager(AbstractLayoutManager):
         by_target: Dict[str, List[Tuple[int, Any]]] = {}
         for src_id, edges in out_edges.items():
             box = objects.get(src_id)
-            if box is None or not _is_param(box):
+            if box is None or not _is_param(box) or _is_pinned(box):
                 continue
             targets = {t for _, t in edges}
             if len(targets) != 1:
@@ -8460,7 +8559,17 @@ class LayoutManager(AbstractLayoutManager):
                 manager's ``align_ports``.
         """
         self._port_order_before = before = self._port_order()
+        saved = [(b, b.patching_rect) for b in self.parent._boxes if _is_pinned(b)]
         self._full_layout()
+        # Most managers place every box; put pinned ones back, then clear the
+        # boxes that landed on them.
+        moved = False
+        for box, rect in saved:
+            if box.patching_rect != rect:
+                box.patching_rect = rect
+                moved = True
+        if moved:
+            self.prevent_overlaps()
         if self.align_ports if align_ports is None else align_ports:
             self._align_ports()
         self._restore_port_order(before)
@@ -8480,8 +8589,8 @@ class LayoutManager(AbstractLayoutManager):
         Each box takes the x that puts its lowest connected inlet under the
         outlet feeding it; only cords from a box above qualify, in any layout.
         Window-anchored boxes (``ezdac~``) move too, keeping their y. Boxes with
-        an explicit rect never move. A move is skipped if the box or the cord
-        would hit another box.
+        an explicit rect, and pinned boxes, never move. A move is skipped if the
+        box or the cord would hit another box.
         """
         parent = self.parent
         slots: Dict[str, Any] = getattr(parent, "_auto_slots", {})
@@ -8494,7 +8603,11 @@ class LayoutManager(AbstractLayoutManager):
                 feeds[line.dst] = line
         rank = self._signal_rank()
         boxes = sorted(
-            (b for b in parent._boxes if b.id in slots and b.id in feeds),
+            (
+                b
+                for b in parent._boxes
+                if b.id in slots and b.id in feeds and not _is_pinned(b)
+            ),
             key=lambda b: rank[cast(str, b.id)],
         )
         for box in boxes:
@@ -8535,7 +8648,12 @@ class LayoutManager(AbstractLayoutManager):
         """``inlet``/``outlet`` boxes in port-number order: by x, then creation."""
         order: Dict[str, List[Any]] = {}
         for kind in ("inlet", "outlet"):
-            ports = [b for b in self.parent._boxes if object_name(b) == kind]
+            # a pinned port keeps its place, even if that renumbers ports
+            ports = [
+                b
+                for b in self.parent._boxes
+                if object_name(b) == kind and not _is_pinned(b)
+            ]
             order[kind] = sorted(ports, key=lambda b: b.patching_rect[0])
         return order
 
@@ -8677,7 +8795,10 @@ class GridLayoutManager(LayoutManager):
         movable = [
             (b.id, b)
             for b in parent._boxes
-            if b.id is not None and b.id in slots and not self._is_anchored(b.maxclass)
+            if b.id is not None
+            and b.id in slots
+            and not self._is_anchored(b.maxclass)
+            and not _is_pinned(b)
         ]
         if len(movable) < 2:
             return
@@ -8865,9 +8986,11 @@ class GridLayoutManager(LayoutManager):
         # Group objects by type
         type_groups: Dict[str, Set[str]] = {}
 
-        for obj_id in cluster:
-            obj = self.parent._objects.get(obj_id)
-            if obj:
+        # box order, not set order: subclusters of equal size keep this order
+        # through the size sort, so set order made output depend on the hash seed
+        for obj in self.parent._boxes:
+            if obj.id in cluster:
+                obj_id = obj.id
                 # Group by maxclass
                 obj_type = obj.maxclass
                 if obj_type not in type_groups:
@@ -9051,22 +9174,26 @@ class FlowLayoutManager(LayoutManager):
     def _shortest_path_levels(
         connections: Dict[str, Dict[str, List[str]]],
     ) -> Dict[str, int]:
-        sources = [o for o, c in connections.items() if not c["inputs"]]
-        if not sources and connections:
-            fewest = min(len(c["inputs"]) for c in connections.values())
-            sources = [o for o, c in connections.items() if len(c["inputs"]) == fewest]
         levels: Dict[str, int] = {}
-        frontier, level = sources, 0
-        while frontier:
-            nxt: List[str] = []
-            for obj_id in frontier:
-                if obj_id not in levels:
-                    levels[obj_id] = level
-                    nxt.extend(
-                        o for o in connections[obj_id]["outputs"] if o not in levels
-                    )
-            frontier, level = sorted(set(nxt)), level + 1
-        return levels
+        frontier = [o for o, c in connections.items() if not c["inputs"]]
+        while True:
+            level = 0
+            while frontier:
+                nxt: List[str] = []
+                for obj_id in frontier:
+                    if obj_id not in levels:
+                        levels[obj_id] = level
+                        nxt.extend(
+                            o for o in connections[obj_id]["outputs"] if o not in levels
+                        )
+                frontier, level = sorted(set(nxt)), level + 1
+            # A cycle with no source of its own is unreached: seed it from its
+            # first box with the fewest inputs, rather than leave it on the
+            # "unconnected" level. One seed, so the cycle still spreads out.
+            rest = {o: c for o, c in connections.items() if o not in levels}
+            if not rest:
+                return levels
+            frontier = [min(rest, key=lambda o: len(rest[o]["inputs"]))]
 
     @staticmethod
     def _back_edges(
@@ -9806,12 +9933,18 @@ class MatrixLayoutManager(LayoutManager):
             # Use matrix layout (signal chains as columns, categories as rows)
             self._optimize_matrix_layout()
 
+    def _classify_all(self) -> None:
+        """Classify the current objects; removed or replaced ones drop out."""
+        self._column_assignments = {
+            obj_id: self._classify_object(obj)
+            for obj_id, obj in self.parent._objects.items()
+        }
+        self._chain_assignments = {}
+
     def _optimize_matrix_layout(self) -> None:
         """Optimize the layout by organizing objects into a signal chain matrix."""
         # Step 1: Classify all objects into categories
-        for obj_id, obj in self.parent._objects.items():
-            if obj_id not in self._column_assignments:
-                self._column_assignments[obj_id] = self._classify_object(obj)
+        self._classify_all()
 
         # Step 2: Analyze signal chains
         self._signal_chains = self._analyze_signal_chains()
@@ -9828,9 +9961,7 @@ class MatrixLayoutManager(LayoutManager):
     def _optimize_columnar_layout(self) -> None:
         """Optimize the layout by organizing objects into functional columns."""
         # Step 1: Classify all objects into columns
-        for obj_id, obj in self.parent._objects.items():
-            if obj_id not in self._column_assignments:
-                self._column_assignments[obj_id] = self._classify_object(obj)
+        self._classify_all()
 
         # Step 3: Apply columnar layout
         self._apply_columnar_layout()
@@ -9976,9 +10107,8 @@ class MatrixLayoutManager(LayoutManager):
         if not obj_ids:
             return []
 
-        # Post-order DFS from sources over the intra-column connection graph, so
-        # objects appear after the ones that feed them (signal-flow order).
-        return PatchGraph(self.parent._lines, nodes=obj_ids).topological_order()
+        # objects after the ones that feed them, ties in creation order
+        return PatchGraph(self.parent._lines, nodes=obj_ids).signal_order()
 
     def _classify_object(self, obj: AbstractBox) -> int:
         """Classify an object and assign it to the appropriate column/row.
@@ -10291,6 +10421,9 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         self._auto_xy: Optional[tuple[float, float]] = None
         # box id -> slot get_pos issued it, for grid reordering
         self._auto_slots: Dict[str, tuple[float, float]] = {}
+        # comment id -> (owner box id, position): placed beside the owner
+        # after every layout, and kept out of the layout itself
+        self._comment_owner: Dict[str, tuple[str, Optional[str]]] = {}
         self._lines: list[AbstractPatchline] = []  # store patchline objects
         self._edge_ids: list[
             tuple[str, str]
@@ -10815,14 +10948,17 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
                 .replace(")", "")
             )
 
-            # Get or increment counter for this object type
-            count = self._semantic_counters.get(clean_name, 0) + 1
-            self._semantic_counters[clean_name] = count
-            return f"{clean_name}_{count}"
-        else:
-            # Standard numeric ID
+            # Get or increment counter for this object type; skip ids a caller
+            # already gave explicitly
+            while True:
+                count = self._semantic_counters.get(clean_name, 0) + 1
+                self._semantic_counters[clean_name] = count
+                if f"{clean_name}_{count}" not in self._objects:
+                    return f"{clean_name}_{count}"
+        while True:
             self._id_counter += 1
-            return f"obj-{self._id_counter}"
+            if f"obj-{self._id_counter}" not in self._objects:
+                return f"obj-{self._id_counter}"
 
     def set_layout_mgr(self, name: str) -> layout_module.LayoutManager:
         """takes a name and returns an instance of a layout manager"""
@@ -10871,7 +11007,7 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
                 self, algorithm=name[len("graph:") :]
             )
         else:
-            raise NotImplementedError(f"layout '{name}' doesn't exist")
+            raise LayoutError(f"layout '{name}' doesn't exist", layout_type=name)
 
     def get_pos(self, maxclass: Optional[str] = None) -> Rect:
         """get box rect (position) via maxclass or layout_manager"""
@@ -10889,9 +11025,10 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         associated comments based on the new box positions. The effect depends
         on the layout manager:
 
+        - Grid layouts: reorder layout-placed boxes into signal order
         - FlowLayoutManager: Arranges objects by signal flow topology
-        - GridLayoutManager: Clusters connected objects together
-        - Other managers: May have limited or no effect
+        - Matrix, columnar and graph layouts: place every box by category,
+          chain or graph algorithm
 
         This is a batch, whole-patch operation intended to be called once after
         all objects and connections have been added. Interactive, per-edit
@@ -10942,13 +11079,25 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         self._process_pending_comments()
 
     def _arrange(self, align_ports: Optional[bool] = None) -> None:
-        """Run the layout manager, then dock params if enabled."""
-        if hasattr(self._layout_mgr, "optimize_layout"):
-            self._layout_mgr.optimize_layout(align_ports=align_ports)
+        """Run the layout manager, then dock params if enabled.
 
-        # Dock value/UI params next to the object they drive (opt-in).
-        if self._param_placement and hasattr(self._layout_mgr, "place_params"):
-            self._layout_mgr.place_params()
+        Owned comments sit out the layout and are then placed by their owners.
+        """
+        owned = set(self._comment_owner)
+        saved = (self._boxes, self._objects)
+        if owned:
+            self._boxes = [b for b in self._boxes if b.id not in owned]
+            self._objects = {k: v for k, v in self._objects.items() if k not in owned}
+        try:
+            if hasattr(self._layout_mgr, "optimize_layout"):
+                self._layout_mgr.optimize_layout(align_ports=align_ports)
+
+            # Dock value/UI params next to the object they drive (opt-in).
+            if self._param_placement and hasattr(self._layout_mgr, "place_params"):
+                self._layout_mgr.place_params()
+        finally:
+            self._boxes, self._objects = saved
+        self._place_owned_comments()
 
     def _arrange_subset(
         self, subset: List["AbstractBox"], align_ports: Optional[bool] = None
@@ -10957,7 +11106,11 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         ids = {b.id for b in subset}
         if not ids:
             return
-        fixed = [b for b in self._boxes if b.id not in ids]
+        fixed = [
+            b
+            for b in self._boxes
+            if b.id not in ids and b.id not in self._comment_owner
+        ]
         corner = _top_left(subset)
         saved = (self._boxes, self._objects, self._lines)
         self._boxes = [b for b in self._boxes if b.id in ids]
@@ -10983,7 +11136,9 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
                 break
             dy += max(h[1] + h[3] for h in hits) + gap - min(r[1] for r in moved)
         for box, rect in zip(subset, moved):
-            box.patching_rect = rect
+            if not getattr(box, "pinned", False):
+                box.patching_rect = rect
+        self._place_owned_comments()
 
     def lint(self) -> "List[Finding]":
         """Return patch-level lint findings (errors and warnings), errors first.
@@ -11016,6 +11171,7 @@ W_OVERLAP = "W-OVERLAP"
 W_OFFCANVAS = "W-OFFCANVAS"
 W_UNKNOWN_OBJECT = "W-UNKNOWN-OBJECT"
 W_PORT_ORDER = "W-PORT-ORDER"
+W_DUP_LINE = "W-DUP-LINE"
 
 
 @dataclass
@@ -11147,11 +11303,19 @@ def _lint_level(patcher: Any, findings: List[Finding], path: str) -> None:
                     )
                 )
 
-    # patchlines: orphans, out-of-range ports, message-type compatibility
+    # patchlines: duplicates, orphans, out-of-range ports, message types
+    seen: set[Tuple[str, int, str, int]] = set()
     for pl in patcher._lines:
         src_id, outlet = pl.source[0], _port(pl.source, 1)
         dst_id, inlet = pl.destination[0], _port(pl.destination, 1)
         line = (qid(src_id), outlet, qid(dst_id), inlet)
+        if line in seen:
+            # Max loads a repeated cord, so this warns rather than errors
+            findings.append(
+                Finding(W_DUP_LINE, WARNING, "duplicate patchline", line=line)
+            )
+            continue
+        seen.add(line)
         sb, db = by_id.get(src_id), by_id.get(dst_id)
         if sb is None or db is None:
             findings.append(

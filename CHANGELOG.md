@@ -4,15 +4,61 @@
 
 ### Added
 
+- `Box.text` is settable. It writes where the text is stored (built boxes and loaded boxes differ), and does not update ports or maxclass.
+
+- `lint()` reports a repeated cord (same outlet to same inlet) as `W-DUP-LINE`, a warning: Max loads such patches.
+
+- `pinned=True` on any `add_*` call, or `box.pinned = True` afterwards (loaded boxes included), keeps a box where it is under every layout. Other boxes are moved off it. An explicit rect alone does not do this: the overlap pass, clustering and the whole-graph layouts move every box, which is what separates the boxes of a loaded patch. A pinned `inlet`/`outlet` keeps its place even if that renumbers ports. The flag is not saved to the file.
+
+  ```python
+  panel = p.add_textbox("panel", patching_rect=Rect(0, 0, 400, 300), pinned=True)
+  ```
+
 - `MaxRefDB(path, read_only=True)` opens an existing file without creating or migrating the schema, and raises `DatabaseError` if it is not a current maxref database. The `db info`, `search`, `query` and `export` commands use it; they used to add 14 tables to any SQLite file passed to them.
 
 - `device_type="midi_transformation"` and `"midi_generator"`: the Live 12 MIDI Tools device tags `natt` and `nagg`. Such `.amxd` files were rejected as an unknown type. The `project.amxdtype` value follows the same rule as the other three types and matches Max's own templates. Written devices have not been opened in Live.
+
+### Changed
+
+- An unknown layout name raises `LayoutError`, the documented exception, instead of `NotImplementedError`. `LayoutError` also subclasses `NotImplementedError`, so existing handlers still catch it.
+
+- `py2max new` and `py2max optimize` accept `--layout columnar` and `--layout graph:<algorithm>`. `--flow-direction` is checked against the layout: `horizontal`/`vertical` for grid layouts and flow, `row`/`column` for matrix, none for columnar and `graph:*`. Before, `--flow-direction column` was accepted for grid and flow and silently meant horizontal.
+
+- `add("<text>", x)` raises `TypeError`: extra positional arguments to `add()` with a string were silently dropped.
+
+- Associated comments (`comment=` on `add_*`) are sized by their text and placed beside their box after every layout. They took the box's width and height, so a comment above a `scope~` started 130 px up, often off the canvas, and one below a codebox overlapped it. They also took part in layout as ordinary boxes, so a second `optimize_layout()` moved them away from their box. `comment` must now be a `str`; `add_floatbox(0.5)` passed `0.5` as the comment and raises `TypeError`.
 
 ### Security
 
 - `maxpat_to_python` (`py2max convert maxpat-to-python`) pasted rect values, attribute keys, patchline ids and the source filename into the generated script unquoted, so a crafted `.maxpat` produced a script that ran arbitrary code. Values are now emitted with `repr()`, non-identifier keys go through `setattr`/`**{...}`, and a non-numeric rect raises `ValueError`.
 
 ### Fixed
+
+- `add_table`, `add_table_tilde` and `add_itable` loaded in Max as all-zero tables. Max saves `table_data` as a start index followed by the values (`size + 1` entries, first `0`); py2max wrote the values alone, so Max took the first value as the index. In the generative-music tutorial every note was then `mtof 0` (8.18 Hz), which you heard as modulation, not pitch. The leading `0` is now written.
+
+- The generative-music tutorial (`tests/examples/tutorial/generative_music.py`, `docs/user_guide/tutorial.md`) made no sound. A bang into `/ N` outputs `0`, which stopped every pattern `metro`, and `adsr~` ignores bangs, so no envelope opened. A `counter` now divides the master clock, each voice sends `1` to `adsr~` (released by `@maxsustain`), and the tempo goes to the metro's interval inlet instead of its on/off inlet.
+
+- `add("gen~ @title foo")` dropped everything after `gen~`.
+
+- Flow layout (horizontal) put a cycle with no source box of its own on the "unconnected" level, as one column, when the patch had a source elsewhere. A patch that was only a cycle put every box on level 0. Each such cycle is now entered from one box, so it spreads across levels.
+
+- `Patchline.to_tuple()` gave `order` 0 for a loaded patchline.
+
+- A closed in-memory `MaxRefDB` raises `sqlite3.ProgrammingError` on use. Before, it opened a new, empty database.
+
+- `layout="graph:hola"` killed the Python process when a box's only cord went to itself. hola's router fails a C++ assertion (`edgeLookup.size() > 1`), which Python cannot catch. Self-loops are now left out of the graph given to hola; they carry no layout information.
+
+- `cluster_connected=True` gave a different layout per `PYTHONHASHSEED` when a large cluster split into equal-sized type groups: the groups were built by iterating a set. They are now built in box order.
+
+- `add_box` accepted a second box with an id already in use. `_boxes` then held both while `_objects` kept only the newer, so cords and lookups hit the wrong box. This happened with `semantic_ids=True` and an explicit `id="cycle_1"`, or an explicit `id="obj-1"`. Generated ids now skip ids in use, and an explicit duplicate raises `InvalidObjectError`.
+
+- Max discovery on macOS globbed `**/Max.app` through every app bundle in `/Applications`: about 7 s when no standalone Max was found. It now checks `Max*.app` and `*/Max*.app` only, and picks the newest by `Info.plist` version. Before, the winner between Max 8 and Max 9 depended on glob order.
+
+- `add_coll`, `add_dict`, `add_table` and `add_itable` overwrote caller keywords with their defaults. `add_dict(data={...})` saved `{}`, and a caller's `saved_object_attributes` or `size` was replaced. Caller values now win, and `saved_object_attributes` is merged key by key. `add_dict` takes `data=` as a synonym for `dictionary=`.
+
+- The CLI printed a traceback for a missing file, invalid patch JSON, a file that is not a SQLite database, or `db search` with no query. These now print one `Error:` line and exit 1; `-vv` keeps the traceback. `py2max db`, `db cache` and `convert` without a subcommand print their help.
+
+- `MaxRefDB.by_category('MSP')` returned `[]`. maxref stores a comma-separated list of categories ("MSP Delays, Multichannel"), and the query compared the whole string. It now matches any one category, or its leading word, case ignored. `categories` lists single categories.
 
 - A `save()` that raised during serialization left the target file truncated. The JSON is now built before the file is opened, still written in place for Max's reload.
 
@@ -42,7 +88,15 @@
 
 - `add_textbox("")` raised an unpacking `ValueError`; it now raises `InvalidObjectError`. `add_itable()` with no name saved the text `"itable None"`.
 
-- Lint, which runs on save, raised `AttributeError` for a loaded patch with no `rect` key. The off-canvas check is now skipped when there is no window size.
+- Lint, which runs on save, raised `AttributeError` for a loaded patch with no `rect` key.
+
+- Explicit rects were taken for layout-placed ones when they matched the next grid slot, and were then moved by `optimize_layout()`. `add_textbox` called `get_pos()` even when given a rect, which also cost every explicit box a grid cell.
+
+- `replace()` gave the replacement a fresh grid slot, so an explicit box became movable and a relayout shifted later boxes down. It now inherits the old box's slot or explicit status. `replace(old, Box(id=old.id, ...))` removed the new box from the id index; `find_by_id` returned `None`.
+
+- `layout="columnar"` stacked each signal chain bottom-up: the column was ordered post-order, so every cord pointed up. The recursive `PatchGraph.topological_order` is removed; columns use `signal_order`.
+
+- Matrix and columnar layouts kept removed boxes' categories and chain slots, so survivors stayed in rows a removed box had used, and `get_signal_chain_info()` listed removed ids. The off-canvas check is now skipped when there is no window size.
 
 ## [0.6.0]
 

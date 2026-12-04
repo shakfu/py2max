@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 from pprint import pprint
@@ -24,8 +25,50 @@ from .export.converters import maxpat_to_python, maxref_to_sqlite
 from .maxref import MaxRefCache, MaxRefDB
 from .transformers import available_transformers, create_transformer, run_pipeline
 
-LAYOUT_CHOICES = ["horizontal", "vertical", "topdown", "grid", "flow", "matrix"]
-FLOW_CHOICES = ["horizontal", "vertical", "column"]
+LAYOUT_CHOICES = [
+    "horizontal",
+    "vertical",
+    "topdown",
+    "grid",
+    "flow",
+    "matrix",
+    "columnar",
+]
+FLOW_CHOICES = ["horizontal", "vertical", "row", "column"]
+# --flow-direction values each layout reads. Matrix takes row/column and
+# treats anything but "column" as row, so the Patcher default "horizontal"
+# stays valid there. Columnar and graph:* have no direction.
+_FLOW_FOR_LAYOUT = {"matrix": ("horizontal", "row", "column")}
+_GRID_FLOWS = ("horizontal", "vertical")
+
+
+def _layout_name(value: str) -> str:
+    """argparse type for --layout: a named layout or ``graph:<algorithm>``."""
+    from .layout import GraphLayoutManager
+
+    if value in LAYOUT_CHOICES:
+        return value
+    if value.startswith("graph:") and value[6:] in GraphLayoutManager.ALGORITHMS:
+        return value
+    graphs = ", ".join(f"graph:{a}" for a in GraphLayoutManager.ALGORITHMS)
+    raise argparse.ArgumentTypeError(
+        f"invalid layout {value!r}; choose from {', '.join(LAYOUT_CHOICES)}, {graphs}"
+    )
+
+
+def _check_flow(layout: str, direction: str | None) -> None:
+    """Raise ValueError if ``layout`` does not read ``direction``."""
+    if direction is None:
+        return
+    if layout == "columnar" or layout.startswith("graph:"):
+        allowed: tuple[str, ...] = ()
+    else:
+        allowed = _FLOW_FOR_LAYOUT.get(layout, _GRID_FLOWS)
+    if direction not in allowed:
+        raise ValueError(
+            f"--flow-direction {direction} does not apply to layout {layout!r}"
+            + (f"; use one of: {', '.join(allowed)}" if allowed else "")
+        )
 
 
 def _sanitize_identifier(name: str) -> str:
@@ -155,11 +198,12 @@ def cmd_new(args: argparse.Namespace) -> int:
         print(f"Refusing to overwrite existing file: {path}", file=sys.stderr)
         return 1
 
+    _check_flow(args.layout, args.flow_direction)
     patcher = Patcher(
         path=path,
         title=args.title,
         layout=args.layout,
-        flow_direction=args.flow_direction,
+        **({"flow_direction": args.flow_direction} if args.flow_direction else {}),
     )
 
     if args.template == "stereo":
@@ -209,6 +253,8 @@ def cmd_optimize(args: argparse.Namespace) -> int:
     input_path = Path(args.input)
     save_path = Path(args.output) if args.output else input_path
 
+    # a loaded patch gets the default (topdown) manager unless --layout is given
+    _check_flow(args.layout or "topdown", args.flow_direction)
     patcher = Patcher.from_file(input_path, save_to=str(save_path))
     _coerce_rect(patcher)
 
@@ -460,6 +506,9 @@ def cmd_db_search(args: argparse.Namespace) -> int:
     if args.category:
         results = db.by_category(args.category)
         print(f"Objects in category '{args.category}':")
+    elif not args.query:
+        print("Error: give a search query or --category", file=sys.stderr)
+        return 1
     else:
         fields = args.fields.split(",") if args.fields else None
         results = db.search(args.query, fields=fields)
@@ -743,6 +792,16 @@ def cmd_maxref(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_help(parser: argparse.ArgumentParser) -> Any:
+    """A handler for a command group run without a subcommand."""
+
+    def handler(args: argparse.Namespace) -> int:
+        parser.print_help()
+        return 1
+
+    return handler
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level argument parser with all subcommands."""
     parser = argparse.ArgumentParser(
@@ -765,9 +824,16 @@ def build_parser() -> argparse.ArgumentParser:
     new_parser = subparsers.add_parser("new", help="Create a new patcher file")
     new_parser.add_argument("path", help="Destination .maxpat path")
     new_parser.add_argument("--title", help="Optional patcher title")
-    new_parser.add_argument("--layout", choices=LAYOUT_CHOICES, default="topdown")
     new_parser.add_argument(
-        "--flow-direction", choices=FLOW_CHOICES, default="horizontal"
+        "--layout",
+        type=_layout_name,
+        default="topdown",
+        help="One of: " + ", ".join(LAYOUT_CHOICES) + ", graph:<algorithm>",
+    )
+    new_parser.add_argument(
+        "--flow-direction",
+        choices=FLOW_CHOICES,
+        help="horizontal/vertical for grid layouts and flow; row/column for matrix",
     )
     new_parser.add_argument(
         "--template",
@@ -798,8 +864,10 @@ def build_parser() -> argparse.ArgumentParser:
     opt_parser.add_argument("-o", "--output", help="Output path (defaults to in-place)")
     opt_parser.add_argument(
         "--layout",
-        choices=LAYOUT_CHOICES,
-        help="Override layout manager before optimizing",
+        type=_layout_name,
+        help="Override layout manager before optimizing: "
+        + ", ".join(LAYOUT_CHOICES)
+        + ", graph:<algorithm>",
     )
     opt_parser.add_argument(
         "--flow-direction",
@@ -863,6 +931,7 @@ def build_parser() -> argparse.ArgumentParser:
     convert_parser = subparsers.add_parser(
         "convert", help="Convert between patch representations"
     )
+    convert_parser.set_defaults(func=_print_help(convert_parser))
     convert_sub = convert_parser.add_subparsers(dest="mode")
 
     convert_mp_py = convert_sub.add_parser(
@@ -934,6 +1003,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Database (db) command
     db_parser = subparsers.add_parser("db", help="Manage MaxRefDB databases")
+    db_parser.set_defaults(func=_print_help(db_parser))
     db_subparsers = db_parser.add_subparsers(dest="db_command")
 
     # db create
@@ -1025,6 +1095,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # db cache
     db_cache = db_subparsers.add_parser("cache", help="Manage cache database")
+    db_cache.set_defaults(func=_print_help(db_cache))
     cache_subparsers = db_cache.add_subparsers(dest="cache_command")
 
     # db cache location
@@ -1067,7 +1138,11 @@ def main(argv: List[str] | None = None) -> int:
 
     try:
         return cast(int, args.func(args))
-    except Py2MaxError as exc:
+    except (Py2MaxError, OSError, ValueError, sqlite3.Error) as exc:
+        # expected failures (bad input file, path, value or database) get one
+        # line; -vv keeps the traceback for debugging
+        if args.verbose >= 2:
+            raise
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

@@ -333,3 +333,17 @@ def test_lint_patch_without_rect(tmp_path):
     assert not hasattr(p, "rect")
     assert not [f for f in lint(p) if f.code == "W-OFFCANVAS"]
     p.save_as(tmp_path / "norect.maxpat")  # save lints too
+
+
+def test_duplicate_patchline_warns():
+    from py2max.lint import W_DUP_LINE
+
+    p = Patcher(validate_connections=True)
+    a = p.add_textbox("cycle~ 440")
+    b = p.add_textbox("*~ 0.5")
+    p.add_line(a, b)
+    p.add_line(a, b)
+    p.add_line(a, b, inlet=1)  # other inlet: not a duplicate
+    dups = [f for f in lint(p) if f.code == W_DUP_LINE]
+    assert len(dups) == 1
+    assert dups[0].severity == "warning"

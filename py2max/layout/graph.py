@@ -203,38 +203,3 @@ class PatchGraph:
                 if not indegree[b]:
                     heapq.heappush(ready, (index[members[b][0]], b))
         return result
-
-    def topological_order(self) -> List[str]:
-        """Post-order DFS from source nodes, giving a signal-flow ordering.
-
-        Sources (no incoming edge within the graph) are visited first; each
-        node's successors (sorted for determinism) are emitted before the node
-        itself; any nodes unreached by that pass are appended in node order.
-        Mirrors the per-column ordering the matrix manager relied on.
-        """
-        out = {n: set(succ) for n, succ in self.out_lists().items()}
-        indegree_targets: Set[str] = set()
-        for succ in out.values():
-            indegree_targets |= succ
-
-        visited: Set[str] = set()
-        result: List[str] = []
-
-        def dfs(node: str) -> None:
-            if node in visited:
-                return
-            visited.add(node)
-            for succ in sorted(out.get(node, set())):
-                dfs(succ)
-            result.append(node)
-
-        sources = [n for n in self.nodes if n not in indegree_targets]
-        if not sources:
-            sources = list(self.nodes)
-        for source in sources:
-            dfs(source)
-
-        for node in self.nodes:
-            if node not in result:
-                result.append(node)
-        return result

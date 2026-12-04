@@ -60,7 +60,7 @@ def demonstrate_inlet_outlet_introspection():
         ("select", p.add_textbox("select 0 1 2 3 4")),
         ("gate", p.add_textbox("gate 4")),
         ("umenu", p.add_textbox("umenu")),
-        ("flonum", p.add_floatbox(0.5)),
+        ("flonum", p.add_floatbox()),
         ("metro", p.add_textbox("metro 500")),
     ]
 
@@ -192,7 +192,7 @@ def demonstrate_object_types():
 
     # UI objects
     ui_objects = [
-        ("flonum", p.add_floatbox(440.0)),
+        ("flonum", p.add_floatbox()),
         ("button", p.add_message("bang")),
         ("comment", p.add_comment("Interface")),
     ]

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from ..lint import Finding
 
 from py2max import layout as layout_module
+from py2max.exceptions import LayoutError
 from py2max.log import get_logger
 from py2max.utils import load_patch_json, object_name
 
@@ -204,6 +205,9 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         self._auto_xy: Optional[tuple[float, float]] = None
         # box id -> slot get_pos issued it, for grid reordering
         self._auto_slots: Dict[str, tuple[float, float]] = {}
+        # comment id -> (owner box id, position): placed beside the owner
+        # after every layout, and kept out of the layout itself
+        self._comment_owner: Dict[str, tuple[str, Optional[str]]] = {}
         self._lines: list[AbstractPatchline] = []  # store patchline objects
         self._edge_ids: list[
             tuple[str, str]
@@ -734,14 +738,17 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
                 .replace(")", "")
             )
 
-            # Get or increment counter for this object type
-            count = self._semantic_counters.get(clean_name, 0) + 1
-            self._semantic_counters[clean_name] = count
-            return f"{clean_name}_{count}"
-        else:
-            # Standard numeric ID
+            # Get or increment counter for this object type; skip ids a caller
+            # already gave explicitly
+            while True:
+                count = self._semantic_counters.get(clean_name, 0) + 1
+                self._semantic_counters[clean_name] = count
+                if f"{clean_name}_{count}" not in self._objects:
+                    return f"{clean_name}_{count}"
+        while True:
             self._id_counter += 1
-            return f"obj-{self._id_counter}"
+            if f"obj-{self._id_counter}" not in self._objects:
+                return f"obj-{self._id_counter}"
 
     def set_layout_mgr(self, name: str) -> layout_module.LayoutManager:
         """takes a name and returns an instance of a layout manager"""
@@ -790,7 +797,7 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
                 self, algorithm=name[len("graph:") :]
             )
         else:
-            raise NotImplementedError(f"layout '{name}' doesn't exist")
+            raise LayoutError(f"layout '{name}' doesn't exist", layout_type=name)
 
     def get_pos(self, maxclass: Optional[str] = None) -> Rect:
         """get box rect (position) via maxclass or layout_manager"""
@@ -808,9 +815,10 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         associated comments based on the new box positions. The effect depends
         on the layout manager:
 
+        - Grid layouts: reorder layout-placed boxes into signal order
         - FlowLayoutManager: Arranges objects by signal flow topology
-        - GridLayoutManager: Clusters connected objects together
-        - Other managers: May have limited or no effect
+        - Matrix, columnar and graph layouts: place every box by category,
+          chain or graph algorithm
 
         This is a batch, whole-patch operation intended to be called once after
         all objects and connections have been added. Interactive, per-edit
@@ -861,13 +869,25 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         self._process_pending_comments()
 
     def _arrange(self, align_ports: Optional[bool] = None) -> None:
-        """Run the layout manager, then dock params if enabled."""
-        if hasattr(self._layout_mgr, "optimize_layout"):
-            self._layout_mgr.optimize_layout(align_ports=align_ports)
+        """Run the layout manager, then dock params if enabled.
 
-        # Dock value/UI params next to the object they drive (opt-in).
-        if self._param_placement and hasattr(self._layout_mgr, "place_params"):
-            self._layout_mgr.place_params()
+        Owned comments sit out the layout and are then placed by their owners.
+        """
+        owned = set(self._comment_owner)
+        saved = (self._boxes, self._objects)
+        if owned:
+            self._boxes = [b for b in self._boxes if b.id not in owned]
+            self._objects = {k: v for k, v in self._objects.items() if k not in owned}
+        try:
+            if hasattr(self._layout_mgr, "optimize_layout"):
+                self._layout_mgr.optimize_layout(align_ports=align_ports)
+
+            # Dock value/UI params next to the object they drive (opt-in).
+            if self._param_placement and hasattr(self._layout_mgr, "place_params"):
+                self._layout_mgr.place_params()
+        finally:
+            self._boxes, self._objects = saved
+        self._place_owned_comments()
 
     def _arrange_subset(
         self, subset: List["AbstractBox"], align_ports: Optional[bool] = None
@@ -876,7 +896,11 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
         ids = {b.id for b in subset}
         if not ids:
             return
-        fixed = [b for b in self._boxes if b.id not in ids]
+        fixed = [
+            b
+            for b in self._boxes
+            if b.id not in ids and b.id not in self._comment_owner
+        ]
         corner = _top_left(subset)
         saved = (self._boxes, self._objects, self._lines)
         self._boxes = [b for b in self._boxes if b.id in ids]
@@ -902,7 +926,9 @@ class Patcher(BoxFactoryMixin, SerializationMixin, AbstractPatcher):
                 break
             dy += max(h[1] + h[3] for h in hits) + gap - min(r[1] for r in moved)
         for box, rect in zip(subset, moved):
-            box.patching_rect = rect
+            if not getattr(box, "pinned", False):
+                box.patching_rect = rect
+        self._place_owned_comments()
 
     def lint(self) -> "List[Finding]":
         """Return patch-level lint findings (errors and warnings), errors first.

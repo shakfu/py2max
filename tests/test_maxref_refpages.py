@@ -175,3 +175,43 @@ def test_returned_info_is_a_copy():
 
     MAXCLASS_DEFAULTS["umenu"]["numoutlets"] = 99
     assert MAXCLASS_DEFAULTS["umenu"]["numoutlets"] != 99
+
+
+# --- macOS discovery (M8) ----------------------------------------------------
+
+
+def _make_app(app, version=None):
+    import plistlib
+
+    (app / parser._REFPAGES_SUBPATHS[0]).mkdir(parents=True)
+    if version is not None:
+        with open(app / "Contents" / "Info.plist", "wb") as f:
+            plistlib.dump({"CFBundleShortVersionString": version}, f)
+    return app / parser._REFPAGES_SUBPATHS[0]
+
+
+def test_macos_prefers_newest_max(tmp_path):
+    _make_app(tmp_path / "Max.app", "8.6.5")
+    newest = _make_app(tmp_path / "Max 9" / "Max.app", "9.0.10")
+    _make_app(tmp_path / "Max8.app", "8.10.0")
+    assert parser._find_max_app([tmp_path]) == newest
+
+
+def test_macos_skips_ableton_and_deep_bundles(tmp_path):
+    _make_app(tmp_path / "Ableton Live 12.app" / "Max.app", "9.9")
+    _make_app(tmp_path / "a" / "b" / "Max.app", "9.9")  # too deep
+    assert parser._find_max_app([tmp_path]) is None
+    found = _make_app(tmp_path / "Max.app")  # no Info.plist: still found
+    assert parser._find_max_app([tmp_path]) == found
+
+
+def test_macos_discovery_searches_both_application_dirs(tmp_path, monkeypatch):
+    monkeypatch.delenv("PY2MAX_MAX_REFPAGES", raising=False)
+    monkeypatch.setattr(parser.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(parser.Path, "home", lambda: tmp_path)
+    seen = []
+    monkeypatch.setattr(
+        parser, "_find_max_app", lambda dirs: seen.extend(dirs) or tmp_path
+    )
+    assert parser.MaxRefCache()._get_refpages() == tmp_path
+    assert seen == [parser.Path("/Applications"), tmp_path / "Applications"]
