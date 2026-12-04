@@ -3,7 +3,10 @@
 .PHONY: help all build test test-verbose test-outputs coverage lint \
 		typecheck qa docs docs-clean docs-serve docs-deploy install \
 		dev clean reset ci format check-wheel publish-test publish \
-		gallery single-file js2max js2max-check box-props
+		gallery single-file single-file-dist js2max js2max-check box-props
+
+VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' pyproject.toml)
+SINGLE_FILE_ZIP := dist/py2max-$(VERSION)-singlefile.zip
 
 help: ## Show this help message
 	@echo "Available commands:"
@@ -60,6 +63,12 @@ single-file: ## Regenerate the single-file edition (scripts/py2max.py)
 	@uv run python scripts/build_single_file.py
 	@uv run pytest tests/test_single_file.py -q
 
+single-file-dist: single-file ## Zip the single-file edition and LICENSE to dist/
+	@mkdir -p dist
+	@rm -f $(SINGLE_FILE_ZIP)
+	@uv run python -m zipfile -c $(SINGLE_FILE_ZIP) scripts/py2max.py LICENSE
+	@echo "Built $(SINGLE_FILE_ZIP)"
+
 install: ## Install package in development mode, with the optional graph-layout backends
 	@uv sync --extra graph
 
@@ -89,13 +98,13 @@ ci: ## Run CI-like checks locally
 	@uv run --group docs mkdocs build --strict
 
 check-wheel: build ## Check wheel with twine
-	@uv run twine check dist/*
+	@uv run twine check dist/*.whl dist/*.tar.gz
 
 publish-test: check-wheel ## Publish to PyPI Test
-	@uv run twine upload --repository testpypi dist/*
+	@uv run twine upload --repository testpypi dist/*.whl dist/*.tar.gz
 
 publish: check-wheel ## Publish to PyPI
-	@uv run twine upload dist/*
+	@uv run twine upload dist/*.whl dist/*.tar.gz
 
 box-props: ## Regenerate the typed box-property vocabulary (py2max/core/props.py)
 	@uv run python scripts/gen_box_props.py
