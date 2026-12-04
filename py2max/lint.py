@@ -35,6 +35,34 @@ W_OFFCANVAS = "W-OFFCANVAS"
 W_UNKNOWN_OBJECT = "W-UNKNOWN-OBJECT"
 W_PORT_ORDER = "W-PORT-ORDER"
 W_DUP_LINE = "W-DUP-LINE"
+# signal-flow and message-semantics checks: mistakes that pass the port and
+# type checks above but leave a patch silent or stuck
+W_DAC_MONO = "W-DAC-MONO"
+W_ZERO_GAIN = "W-ZERO-GAIN"
+W_SIGNAL_UNUSED = "W-SIGNAL-UNUSED"
+W_BANG_IGNORED = "W-BANG-IGNORED"
+W_BANG_REPEATS = "W-BANG-REPEATS"
+W_METRO_INTERVAL = "W-METRO-INTERVAL"
+
+#: one-line description per code (``py2max validate --list-rules``)
+RULES = {
+    E_DUP_ID: "two boxes share an id",
+    E_ORPHAN_LINE: "a cord references a missing box",
+    E_OUTLET_RANGE: "a cord leaves an outlet the box does not have",
+    E_INLET_RANGE: "a cord enters an inlet the box does not have",
+    E_BAD_CONNECTION: "the outlet sends a message the inlet cannot take",
+    W_OVERLAP: "two boxes overlap",
+    W_OFFCANVAS: "a box extends outside the patcher window",
+    W_UNKNOWN_OBJECT: "the object is not in the Max reference",
+    W_PORT_ORDER: "inlet/outlet boxes are not left to right in creation order",
+    W_DUP_LINE: "the same cord appears twice",
+    W_DAC_MONO: "a stereo dac~/ezdac~ gets signal in one channel only",
+    W_ZERO_GAIN: "*~ with no argument and nothing in its right inlet: silence",
+    W_SIGNAL_UNUSED: "a signal outlet feeds nothing",
+    W_BANG_IGNORED: "a bang into an inlet that does nothing with it",
+    W_BANG_REPEATS: "only bangs reach an arithmetic object: its output never changes",
+    W_METRO_INTERVAL: "a number box into metro's on/off inlet, not its interval",
+}
 
 
 @dataclass
@@ -47,6 +75,8 @@ class Finding:
     obj_id: Optional[str] = None
     #: (src_id, outlet, dst_id, inlet) for connection findings
     line: Optional[Tuple[str, int, str, int]] = None
+    #: (file, line) of the script call that made the box or cord, if recorded
+    source: Optional[Tuple[str, int]] = None
 
     def __str__(self) -> str:
         where = ""
@@ -72,6 +102,125 @@ def _port(pair: Any, idx: int) -> int:
     return int(pair[idx]) if len(pair) > idx else 0
 
 
+# arithmetic objects: a bang into the left inlet re-sends the stored result
+_ARITHMETIC = frozenset(
+    "+ - * / % !- !/ pow min max & | << >> == != > < >= <= && ||".split()
+)
+# (object, inlet) -> why a bang there is ignored
+_BANG_IGNORED = {
+    ("adsr~", 0): "adsr~ starts on a non-zero number and releases on 0; "
+    "it has no bang method (send a 1 message)",
+}
+_TRIGGER_KINDS = {"b": porttypes.BANG, "i": porttypes.INT, "f": porttypes.FLOAT}
+
+
+def _emits(box: Any, outlet: int) -> str:
+    """What ``box`` sends from ``outlet``, reading typed args where maxref cannot.
+
+    ``t b i`` and ``sel 0 1`` declare their outlets as "any"; their arguments
+    say what each outlet sends.
+    """
+    name = object_name(box)
+    args = (getattr(box, "text", "") or "").split()[1:]
+    if name in ("t", "trigger") and outlet < len(args):
+        return _TRIGGER_KINDS.get(args[outlet][:1], porttypes.ANY)
+    if name in ("sel", "select") and outlet < len(args):
+        return porttypes.BANG
+    return porttypes.outlet_emits(name, outlet)
+
+
+def _lint_semantics(
+    patcher: Any, by_id: dict[str, Any], findings: List[Finding], qid: Any
+) -> None:
+    """Signal-flow and message checks for one patcher level (Max objects only)."""
+    into: dict[str, dict[int, list[Tuple[Any, int]]]] = {}
+    out_count: dict[str, int] = {}
+    for pl in patcher._lines:
+        src, dst = by_id.get(pl.source[0]), by_id.get(pl.destination[0])
+        if src is None or dst is None:
+            continue
+        inlet = _port(pl.destination, 1)
+        into.setdefault(dst.id, {}).setdefault(inlet, []).append(
+            (src, _port(pl.source, 1))
+        )
+        out_count[src.id] = out_count.get(src.id, 0) + 1
+
+    def warn(code: str, box: Any, message: str) -> None:
+        findings.append(Finding(code, WARNING, message, obj_id=qid(box.id)))
+
+    for box in by_id.values():
+        name = object_name(box)
+        inlets = into.get(box.id, {})
+        n_in, n_out = porttypes.box_port_counts(box, name)
+
+        if name in ("ezdac~", "dac~") and n_in == 2:
+            wired = {i for i in (0, 1) if inlets.get(i)}
+            if len(wired) == 1:
+                side, other = ("left", "right") if 0 in wired else ("right", "left")
+                warn(
+                    W_DAC_MONO,
+                    box,
+                    f"{name} gets signal in its {side} channel only; "
+                    f"connect the source to the {other} inlet too",
+                )
+
+        args = (getattr(box, "text", "") or "").split()[1:]
+        if name == "*~" and not args and inlets.get(0) and not inlets.get(1):
+            warn(
+                W_ZERO_GAIN,
+                box,
+                "*~ has no argument and nothing in its right inlet, so it "
+                "multiplies by 0; give it an argument or connect inlet 1",
+            )
+
+        if n_out and not out_count.get(box.id):
+            if any(_emits(box, i) == porttypes.SIGNAL for i in range(n_out)):
+                warn(W_SIGNAL_UNUSED, box, f"{name}'s signal output feeds nothing")
+
+        for inlet, sources in inlets.items():
+            kinds = [_emits(src, outlet) for src, outlet in sources]
+            if (name, inlet) in _BANG_IGNORED and porttypes.BANG in kinds:
+                warn(W_BANG_IGNORED, box, _BANG_IGNORED[(name, inlet)])
+            if (
+                name in _ARITHMETIC
+                and inlet == 0
+                and all(k == porttypes.BANG for k in kinds)
+            ):
+                warn(
+                    W_BANG_REPEATS,
+                    box,
+                    f"only bangs reach {name}'s left inlet; a bang re-sends the "
+                    "stored result (0 until a number arrives), so the output "
+                    "never changes",
+                )
+            if name in ("metro", "qmetro") and inlet == 0 and porttypes.FLOAT in kinds:
+                warn(
+                    W_METRO_INTERVAL,
+                    box,
+                    f"a number into {name}'s left inlet starts (non-zero) or "
+                    "stops (0) it; the interval goes in the right inlet",
+                )
+
+
+def _attach_sources(
+    patcher: Any, findings: List[Finding], by_id: dict[str, Any], qid: Any
+) -> None:
+    """Copy each box's or cord's recorded ``_source`` onto its findings."""
+    lines = {
+        (
+            qid(pl.source[0]),
+            _port(pl.source, 1),
+            qid(pl.destination[0]),
+            _port(pl.destination, 1),
+        ): pl
+        for pl in patcher._lines
+    }
+    boxes = {qid(box_id): box for box_id, box in by_id.items()}
+    for f in findings:
+        owner = lines.get(f.line) if f.line is not None else boxes.get(f.obj_id or "")
+        f.source = getattr(owner, "_source", None)
+
+
 def lint(patcher: Any) -> List[Finding]:
     """Return all lint findings for ``patcher`` and its subpatchers, errors first."""
     findings: List[Finding] = []
@@ -90,6 +239,7 @@ def _lint_level(patcher: Any, findings: List[Finding], path: str) -> None:
     def qid(box_id: str) -> str:
         return f"{path}{box_id}"
 
+    start = len(findings)
     boxes = list(patcher._boxes)
     by_id: dict[str, Any] = {}
     # maxref describes Max objects; rnbo~ and gen~ patchers use other ones
@@ -235,6 +385,10 @@ def _lint_level(patcher: Any, findings: List[Finding], path: str) -> None:
                     line=line,
                 )
             )
+
+    if max_objects:
+        _lint_semantics(patcher, by_id, findings, qid)
+    _attach_sources(patcher, findings[start:], by_id, qid)
 
     # recurse into subpatchers (each has its own coordinate space)
     for b in boxes:

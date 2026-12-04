@@ -273,23 +273,32 @@ def cmd_optimize(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    """Validate a patcher's connections against maxref inlet/outlet metadata."""
-    path = Path(args.path)
-    patcher = Patcher.from_file(path)
-    _coerce_rect(patcher)
+    """Lint patches and py2max scripts, ruff-style: one line per finding."""
+    from .check import RULES, validate
 
-    findings = patcher.lint()
-    if not findings:
-        print("Patch is clean: no lint findings.")
+    if args.list_rules:
+        for code, text in RULES.items():
+            print(f"{code:18} {text}")
         return 0
+    if not args.paths:
+        print("Error: give a patch, script or directory to validate", file=sys.stderr)
+        return 1
 
-    errors = [f for f in findings if f.severity == "error"]
-    warnings = [f for f in findings if f.severity == "warning"]
-    stream = sys.stderr if errors else sys.stdout
-    for finding in findings:
-        print(f"  {finding}", file=stream)
-    print(f"{len(errors)} error(s), {len(warnings)} warning(s).", file=stream)
-    return 1 if errors else 0
+    def codes(value: str | None) -> list[str] | None:
+        return [c.strip() for c in value.split(",") if c.strip()] if value else None
+
+    reports = validate(
+        [Path(p) for p in args.paths], codes(args.select), codes(args.ignore)
+    )
+    for report in reports:
+        print(report)
+    if not reports:
+        print("All checks passed!")
+        return 0
+    n_err = sum(r.finding.severity == "error" for r in reports)
+    n_warn = len(reports) - n_err
+    print(f"Found {len(reports)} problem(s): {n_err} error(s), {n_warn} warning(s).")
+    return 1
 
 
 def _parse_transform_spec(spec: str) -> tuple[str, str | None]:
@@ -877,9 +886,22 @@ def build_parser() -> argparse.ArgumentParser:
     opt_parser.set_defaults(func=cmd_optimize)
 
     val_parser = subparsers.add_parser(
-        "validate", help="Validate patcher connections against maxref metadata"
+        "validate",
+        help="Lint patches and the py2max scripts that build them",
+        description="Lint .maxpat/.maxhelp/.amxd files and py2max scripts. A "
+        "script is run with save() disabled, and findings point at the line "
+        "that made the box or cord. '# noqa: CODE' on that line suppresses it.",
     )
-    val_parser.add_argument("path", help="Target .maxpat path")
+    val_parser.add_argument(
+        "paths", nargs="*", help="Patch files, .py scripts or directories"
+    )
+    val_parser.add_argument(
+        "--select", help="Report only these code prefixes, e.g. W-DAC,E"
+    )
+    val_parser.add_argument("--ignore", help="Skip these code prefixes")
+    val_parser.add_argument(
+        "--list-rules", action="store_true", help="List the codes and exit"
+    )
     val_parser.set_defaults(func=cmd_validate)
 
     preview_parser = subparsers.add_parser(

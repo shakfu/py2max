@@ -334,8 +334,9 @@ py2max preview demo.maxpat --open
 # Optimize layout
 py2max optimize demo.maxpat --layout flow
 
-# Validate connections
+# Lint a patch, or the py2max script that builds it
 py2max validate demo.maxpat
+py2max validate build_demo.py
 ```
 
 ### Interactive Server

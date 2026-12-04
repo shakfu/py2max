@@ -4,6 +4,14 @@
 
 ### Added
 
+- `py2max validate` lints py2max scripts as well as patches, ruff-style. A `.py` file is run with `save()` disabled, in a temporary working directory; every patch it builds is linted, and each finding points at the script line that made the box or cord. It takes several files or directories, `--select`/`--ignore` code prefixes, `# noqa: CODE` comments and `--list-rules`, and exits 1 if anything is reported. Running the script is the only way to see the patch it builds, since box ids and cords are usually computed.
+
+  ```bash
+  py2max validate examples/ --ignore W-OVERLAP
+  ```
+
+- Six lint warnings for patches that are valid but silent or stuck: `W-DAC-MONO` (signal in one channel of a stereo `dac~`/`ezdac~`), `W-ZERO-GAIN` (`*~` with no argument and an empty right inlet), `W-SIGNAL-UNUSED`, `W-BANG-IGNORED` (a bang into `adsr~`), `W-BANG-REPEATS` (only bangs into an arithmetic object) and `W-METRO-INTERVAL` (a number box into `metro`'s on/off inlet). Each caught a mistake in the repository's own examples: 27 example patches play in the left channel only.
+
 - `Box.text` is settable. It writes where the text is stored (built boxes and loaded boxes differ), and does not update ports or maxclass.
 
 - `lint()` reports a repeated cord (same outlet to same inlet) as `W-DUP-LINE`, a warning: Max loads such patches.

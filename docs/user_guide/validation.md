@@ -56,6 +56,15 @@ Each result is a `Finding`:
 | `W-OFFCANVAS` | an object extends outside the patcher window |
 | `W-UNKNOWN-OBJECT` | the object class is not in the Max reference |
 | `W-PORT-ORDER` | `inlet`/`outlet` boxes are not left to right in creation order; Max numbers them by x |
+| `W-DUP-LINE` | the same cord appears twice |
+| `W-DAC-MONO` | a stereo `dac~`/`ezdac~` gets signal in one channel only |
+| `W-ZERO-GAIN` | `*~` has no argument and nothing in its right inlet, so it multiplies by 0 |
+| `W-SIGNAL-UNUSED` | an object's signal output feeds nothing |
+| `W-BANG-IGNORED` | a bang reaches an inlet that ignores it (`adsr~` starts on a number, not a bang) |
+| `W-BANG-REPEATS` | only bangs reach an arithmetic object's left inlet, so it re-sends the same result |
+| `W-METRO-INTERVAL` | a number box drives `metro`'s on/off inlet; the interval goes in the right inlet |
+
+The `W-` rules from `W-DAC-MONO` down catch patches that are valid but silent or stuck. Each one silenced a real example patch.
 
 Linting recurses into subpatchers; a finding inside `p sub` is reported with a path-qualified id (e.g. `sub-box-id/obj-1`).
 
@@ -114,23 +123,31 @@ except InvalidConnectionError as e:
 
 ## How the connection check decides
 
-Compatibility is judged from each object's **message vocabulary** -- the methods it documents in Max's own reference, not a guess. A `cycle~` has no `bang` method, so a bang into it is rejected; an `adsr~` has an `anything` (wildcard) method, so a bang -- a legitimate envelope trigger -- is allowed. Port counts are argument-aware (`limi~ 2` has two inlets/outlets, `select 0 1 2` has four outlets), and subpatcher ports come from the `inlet`/`outlet` objects inside.
+Compatibility is judged from each object's **message vocabulary** -- the methods it documents in Max's own reference, not a guess. A `cycle~` has no `bang` method, so a bang into it is rejected. An `adsr~` has an `anything` (wildcard) method, so the connection check allows a bang; `adsr~` still ignores it, and lint reports `W-BANG-IGNORED`. Port counts are argument-aware (`limi~ 2` has two inlets/outlets, `select 0 1 2` has four outlets), and subpatcher ports come from the `inlet`/`outlet` objects inside.
 
 The check is deliberately **conservative**: only clearly-wrong connections fail. Ambiguous cases, and objects that are not in the Max reference, are allowed -- so validation never rejects a patch that is actually fine. That means it can miss some genuinely-invalid connections, but it will not produce false alarms.
 
 ## From the command line
 
-`py2max validate` lints a saved patch, prints the findings, and exits non-zero if there are any errors -- useful in a build or CI step:
+`py2max validate` lints patches and the py2max scripts that build them, one line per finding, and exits 1 if it reports anything:
 
 ``` bash
-py2max validate patch.maxpat
+py2max validate patch.maxpat           # a saved patch
+py2max validate build_synth.py         # a script: run, then lint what it built
+py2max validate examples/              # every patch and py2max script below
+py2max validate . --ignore W-OVERLAP,W-SIGNAL-UNUSED
+py2max validate --list-rules
 ```
 
 ```text
-  ERROR E-BAD-CONNECTION: cannot connect bang outlet 0 of 'metro' to inlet 0 of 'cycle~' [obj-1:0 -> obj-2:0]
-  WARNING W-OVERLAP: objects 'obj-3' and 'obj-4' overlap [obj-3]
-1 error(s), 1 warning(s).
+build_synth.py:5: W-DAC-MONO ezdac~ gets signal in its left channel only; connect the source to the right inlet too [obj-2]
+build_synth.py:9: E-BAD-CONNECTION cannot connect bang outlet 0 of 'metro' to inlet 0 of 'cycle~' [obj-3:0 -> obj-4:0]
+Found 2 problem(s): 1 error(s), 1 warning(s).
 ```
+
+A script runs with `save()` and `save_as()` disabled, in a temporary working directory, so it writes no patch. A finding is reported at the script line that created the box or cord. To accept one, put `# noqa: CODE` (or a bare `# noqa`) on that line. `--select` and `--ignore` take code prefixes: `W-DAC` matches `W-DAC-MONO`, `E` every error. In a directory, a `.py` file is run only if it mentions `py2max`.
+
+Validating a script runs it. Only validate scripts you would run anyway.
 
 ## Programmatic use
 
