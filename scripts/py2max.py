@@ -1,7 +1,7 @@
 """py2max: a pure python library to generate .maxpat patcher files.
 
 GENERATED FILE -- DO NOT EDIT BY HAND.
-py2max 0.6.0, generated from 3a3f8d6 (working tree modified)
+py2max 0.6.0, generated from e0ab0b9 (working tree modified)
 Regenerate with: python scripts/build_single_file.py
 
 This is the single-file edition: the package's core object model, layout
@@ -2979,11 +2979,6 @@ class AbstractLayoutManager(ABC):
         ...
 
     @abstractmethod
-    def get_absolute_pos(self, rect: Rect) -> Rect:
-        """returns an absolute position for the object"""
-        ...
-
-    @abstractmethod
     def get_pos(self, maxclass: Optional[str] = None) -> Rect:
         """get box rect (position) via maxclass or layout_manager"""
         ...
@@ -3195,7 +3190,7 @@ LEGACY_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "maxclass": "ezdac~",
         "numinlets": 2,
         "numoutlets": 0,
-        "patching_rect": Rect(x=0.1, y=1.0, w=45.0, h=45.0),
+        "patching_rect": Rect(x=0.0, y=0.0, w=45.0, h=45.0),
     },
     "filtergraph~": {
         "fontface": 0,
@@ -3207,7 +3202,7 @@ LEGACY_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "numoutlets": 7,
         "outlettype": ["list", "float", "float", "float", "float", "list", "int"],
         "parameter_enable": 0,
-        "patching_rect": Rect(x=1.0, y=1.0, w=256.0, h=128.0),
+        "patching_rect": Rect(x=0.0, y=0.0, w=256.0, h=128.0),
         "setfilter": [0, 5, 1, 0, 0, 40.0, 1.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     },
     "function": {
@@ -8154,11 +8149,6 @@ def _is_pinned(box: object) -> bool:
     return bool(getattr(box, "pinned", False))
 
 
-def _is_anchor(v: float) -> bool:
-    """A default-rect coordinate that is a fraction of the window."""
-    return 0.0 < v <= 1.0
-
-
 class LayoutManager(AbstractLayoutManager):
     """Basic horizontal layout manager.
 
@@ -8239,22 +8229,6 @@ class LayoutManager(AbstractLayoutManager):
             pass
         return float(self.box_width), float(self.box_height)
 
-    def get_absolute_pos(self, rect: Rect) -> Rect:
-        """returns an absolute position for the object"""
-        x, y, w, h = rect
-
-        pad = self.pad
-
-        # right-anchored boxes step in by their width; left-anchored keep x
-        if x > 0.5 * self.parent.width:
-            x1 = x - (w + pad)
-            x = x1 - (x1 - self.parent.width) if x1 > self.parent.width else x1
-
-        y1 = y - (h + pad)
-        y = y1 - (y1 - self.parent.height) if y1 > self.parent.height else y1
-
-        return Rect(x, y, w, h)
-
     def get_relative_pos(self, rect: Rect) -> Rect:
         """Returns a relative position for the object.
 
@@ -8270,31 +8244,13 @@ class LayoutManager(AbstractLayoutManager):
         layout state and optional object class defaults.
 
         Args:
-            maxclass: Optional Max object class for size defaults.
+            maxclass: Optional Max object class. Unused here: a box's size
+                comes from its class defaults when the box is built.
 
         Returns:
             Rect specifying the position and size for the next object.
         """
-        x = 0.0
-        y = 0.0
-        w = self.box_width  # 66.0
-        h = self.box_height  # 22.0
-
-        if maxclass:
-            mclass_rect = self.get_rect_from_maxclass(maxclass)
-            # x/y in (0, 1] anchor the class to the window (ezdac~ bottom-left);
-            # larger values are absolute coordinates from a captured patch
-            if mclass_rect and (_is_anchor(mclass_rect.x) or _is_anchor(mclass_rect.y)):
-                if _is_anchor(mclass_rect.x):
-                    x = float(mclass_rect.x * self.parent.width)
-                if _is_anchor(mclass_rect.y):
-                    y = float(mclass_rect.y * self.parent.height)
-
-                _rect = Rect(x, y, mclass_rect.w, mclass_rect.h)
-                return self.get_absolute_pos(_rect)
-
-        _rect = Rect(x, y, w, h)
-        return self.get_relative_pos(_rect)
+        return self.get_relative_pos(Rect(0.0, 0.0, self.box_width, self.box_height))
 
     @property
     def patcher_rect(self) -> Rect:
@@ -8588,8 +8544,7 @@ class LayoutManager(AbstractLayoutManager):
 
         Each box takes the x that puts its lowest connected inlet under the
         outlet feeding it; only cords from a box above qualify, in any layout.
-        Window-anchored boxes (``ezdac~``) move too, keeping their y. Boxes with
-        an explicit rect, and pinned boxes, never move. A move is skipped if the
+        Boxes with an explicit rect, and pinned boxes, never move. A move is skipped if the
         box or the cord would hit another box.
         """
         parent = self.parent
@@ -8787,18 +8742,14 @@ class GridLayoutManager(LayoutManager):
     def _reorder_by_signal(self) -> None:
         """Give the grid slots, in creation order, to boxes in signal order.
 
-        Only boxes the layout placed take part; explicit and window-anchored
-        rects stay. A patch built in signal order keeps every position.
+        Only boxes the layout placed take part; explicit rects stay. A patch built in signal order keeps every position.
         """
         parent = self.parent
         slots: Dict[str, Any] = getattr(parent, "_auto_slots", {})
         movable = [
             (b.id, b)
             for b in parent._boxes
-            if b.id is not None
-            and b.id in slots
-            and not self._is_anchored(b.maxclass)
-            and not _is_pinned(b)
+            if b.id is not None and b.id in slots and not _is_pinned(b)
         ]
         if len(movable) < 2:
             return
@@ -8815,10 +8766,6 @@ class GridLayoutManager(LayoutManager):
             rect = parent._clear_of_boxes(Rect(x, y, w, h), box.maxclass, placed)
             box.patching_rect = rect
             placed.append(rect)
-
-    def _is_anchored(self, maxclass: str) -> bool:
-        rect = self.get_rect_from_maxclass(maxclass)
-        return bool(rect and (_is_anchor(rect.x) or _is_anchor(rect.y)))
 
     def _apply_clustered_layout(self, clusters: List[Set[str]]) -> None:
         """Apply cluster-based positioning to all objects."""

@@ -34,11 +34,6 @@ class AbstractLayoutManager(ABC):
         ...
 
     @abstractmethod
-    def get_absolute_pos(self, rect: Rect) -> Rect:
-        """returns an absolute position for the object"""
-        ...
-
-    @abstractmethod
     def get_pos(self, maxclass: Optional[str] = None) -> Rect:
         """get box rect (position) via maxclass or layout_manager"""
         ...

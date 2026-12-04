@@ -39,15 +39,17 @@ def _stereo_chain(layout="grid"):
 
 
 def test_off_by_default():
-    p, osc, gain, dac = _stereo_chain()
+    # vertical flow centres each level, so ezdac~ sits off gain~'s outlet
+    p, osc, gain, dac = _stereo_chain("flow")
     p.optimize_layout()
     assert _xy(dac)[0] != _xy(gain)[0]
+    p.optimize_layout(align_ports=True)
+    assert _xy(dac)[0] == _xy(gain)[0]
 
 
 @pytest.mark.parametrize("layout", ["grid", "flow"])
 def test_vertical_aligns_inlet_under_outlet(layout):
-    # ezdac~ is window-anchored at x = 0.1 * width; inlet 0 goes under
-    # gain~ outlet 0 and its y is kept
+    # ezdac~ inlet 0 goes under gain~ outlet 0, and every y is kept
     p, osc, gain, dac = _stereo_chain(layout)
     p.optimize_layout()
     ys = [_xy(b)[1] for b in (osc, gain, dac)]
@@ -95,10 +97,21 @@ def test_topdown_places_like_vertical():
 
 
 def test_topdown_explicit_false_wins():
-    p, osc, gain, dac = _stereo_chain("topdown")
+    # gain~ feeds only ezdac~'s right inlet, so aligning would shift ezdac~ left
+    def build():
+        p = Patcher(layout="topdown", **STRICT)
+        osc, gain, dac = p.add("cycle~ 440"), p.add("gain~"), p.add("ezdac~")
+        p.link(osc, gain)
+        p.link(gain, dac, inlet=1)
+        return p, dac
+
+    p, dac = build()
     x = _xy(dac)[0]
     p.optimize_layout(align_ports=False)
-    assert _xy(dac)[0] == x != _xy(gain)[0]
+    assert _xy(dac)[0] == x
+    p, dac = build()
+    p.optimize_layout()  # topdown default: on
+    assert _xy(dac)[0] < x
 
 
 def _build(layout, flow_direction):

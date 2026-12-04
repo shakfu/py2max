@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Set
 from py2max.core.abstract import AbstractPatcher
 from py2max.core.common import Rect
 
-from .base import LayoutManager, _is_anchor, _is_pinned
+from .base import LayoutManager, _is_pinned
 from .graph import PatchGraph
 
 
@@ -109,18 +109,14 @@ class GridLayoutManager(LayoutManager):
     def _reorder_by_signal(self) -> None:
         """Give the grid slots, in creation order, to boxes in signal order.
 
-        Only boxes the layout placed take part; explicit and window-anchored
-        rects stay. A patch built in signal order keeps every position.
+        Only boxes the layout placed take part; explicit rects stay. A patch built in signal order keeps every position.
         """
         parent = self.parent
         slots: Dict[str, Any] = getattr(parent, "_auto_slots", {})
         movable = [
             (b.id, b)
             for b in parent._boxes
-            if b.id is not None
-            and b.id in slots
-            and not self._is_anchored(b.maxclass)
-            and not _is_pinned(b)
+            if b.id is not None and b.id in slots and not _is_pinned(b)
         ]
         if len(movable) < 2:
             return
@@ -137,10 +133,6 @@ class GridLayoutManager(LayoutManager):
             rect = parent._clear_of_boxes(Rect(x, y, w, h), box.maxclass, placed)
             box.patching_rect = rect
             placed.append(rect)
-
-    def _is_anchored(self, maxclass: str) -> bool:
-        rect = self.get_rect_from_maxclass(maxclass)
-        return bool(rect and (_is_anchor(rect.x) or _is_anchor(rect.y)))
 
     def _apply_clustered_layout(self, clusters: List[Set[str]]) -> None:
         """Apply cluster-based positioning to all objects."""

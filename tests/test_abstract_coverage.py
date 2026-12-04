@@ -68,33 +68,6 @@ class TestAbstractLayoutManager:
         with pytest.raises(NotImplementedError):
             manager.get_relative_pos(Rect(0, 0, 100, 100))
 
-    def test_get_absolute_pos_abstract(self):
-        """Test that get_absolute_pos is abstract and raises NotImplementedError."""
-
-        class ConcreteLayoutManager(AbstractLayoutManager):
-            box_height = 22.0
-
-            def get_rect_from_maxclass(self, maxclass: str) -> Rect:
-                return Rect(0, 0, 100, 100)
-
-            def get_relative_pos(self, rect: Rect) -> Rect:
-                return rect
-
-            def get_absolute_pos(self, rect: Rect) -> Rect:
-                raise NotImplementedError("Abstract method")
-
-            def get_pos(self, maxclass: str = None) -> Rect:
-                return Rect(0, 0, 100, 100)
-
-            def above(self, rect: Rect) -> Rect:
-                return rect
-
-        manager = ConcreteLayoutManager()
-
-        # This should raise NotImplementedError when called
-        with pytest.raises(NotImplementedError):
-            manager.get_absolute_pos(Rect(0, 0, 100, 100))
-
     def test_get_pos_abstract(self):
         """Test that get_pos is abstract and raises NotImplementedError."""
 

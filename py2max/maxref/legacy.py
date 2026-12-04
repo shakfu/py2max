@@ -67,7 +67,7 @@ MAXCLASS_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "maxclass": "ezdac~",
         "numinlets": 2,
         "numoutlets": 0,
-        "patching_rect": Rect(x=0.1, y=1.0, w=45.0, h=45.0),
+        "patching_rect": Rect(x=0.0, y=0.0, w=45.0, h=45.0),
     },
     "filtergraph~": {
         "fontface": 0,
@@ -79,7 +79,7 @@ MAXCLASS_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "numoutlets": 7,
         "outlettype": ["list", "float", "float", "float", "float", "list", "int"],
         "parameter_enable": 0,
-        "patching_rect": Rect(x=1.0, y=1.0, w=256.0, h=128.0),
+        "patching_rect": Rect(x=0.0, y=0.0, w=256.0, h=128.0),
         "setfilter": [0, 5, 1, 0, 0, 40.0, 1.0, 2.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     },
     "function": {

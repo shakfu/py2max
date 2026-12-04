@@ -20,6 +20,8 @@
 
 ### Changed
 
+- `ezdac~` is no longer pinned to the window's bottom-left. It takes the next layout slot like any other box, and keeps its 45x45 size. A class-default rect with x or y in (0, 1] no longer means a fraction of the window, and `LayoutManager.get_absolute_pos` is removed. `filtergraph~`'s default `(1, 1)` origin had the same effect by accident: it was placed in the bottom-right corner. To fix a box in place, pass `pinned=True`.
+
 - An unknown layout name raises `LayoutError`, the documented exception, instead of `NotImplementedError`. `LayoutError` also subclasses `NotImplementedError`, so existing handlers still catch it.
 
 - `py2max new` and `py2max optimize` accept `--layout columnar` and `--layout graph:<algorithm>`. `--flow-direction` is checked against the layout: `horizontal`/`vertical` for grid layouts and flow, `row`/`column` for matrix, none for columnar and `graph:*`. Before, `--flow-direction column` was accepted for grid and flow and silently meant horizontal.

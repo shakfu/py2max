@@ -91,7 +91,11 @@ def test_absolute_default_coordinates_are_not_anchors(name):
     assert box.patching_rect[0] < p.width and box.patching_rect[1] < p.height
 
 
-def test_fractional_anchor_still_applies():
+def test_ezdac_follows_layout_and_keeps_its_size():
+    """ezdac~ was pinned to the window's bottom-left; it now takes the next slot."""
     p = Patcher()
-    dac = p.add_textbox("ezdac~")  # anchored bottom-left
-    assert dac.patching_rect[1] > p.height / 2
+    gain = p.add_textbox("gain~")
+    dac = p.add_textbox("ezdac~")
+    assert dac.patching_rect.y < p.height / 2
+    assert dac.patching_rect.x == gain.patching_rect.x  # topdown column
+    assert tuple(dac.patching_rect)[2:] == (45.0, 45.0)

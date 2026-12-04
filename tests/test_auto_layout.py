@@ -41,12 +41,15 @@ def test_save_lays_out(tmp_path):
     assert _saved_xs(path) == [48.0, 48.0, 48.0]
 
 
-def test_off_by_default(tmp_path):
+def test_off_by_default(tmp_path, monkeypatch):
     path = tmp_path / "default.maxpat"
     p = Patcher(path, **STRICT)
     _chain(p)
+    calls = _spy(monkeypatch)
+    xs = [b.patching_rect.x for b in p._boxes]
     p.save()
-    assert len(set(_saved_xs(path))) == 2  # ezdac~ stays at its anchor
+    assert calls == []
+    assert _saved_xs(path) == xs
 
 
 def test_default_is_topdown_and_optimize_aligns(tmp_path):
