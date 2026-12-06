@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The single-file edition's header names the py2max version only, not the commit it was built from. The file is committed, so it always named the commit before its own, and regenerating after each commit left a one-line diff.
+
 ## [0.7.1]
 
 ### Added
