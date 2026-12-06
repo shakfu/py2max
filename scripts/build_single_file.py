@@ -478,23 +478,14 @@ class Module:
 
 
 def provenance() -> str:
-    def git(*args: str) -> str:
-        try:
-            return subprocess.run(
-                ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True
-            ).stdout.strip()
-        except (subprocess.CalledProcessError, FileNotFoundError):
-            return "unknown"
-
-    sha = git("rev-parse", "--short", "HEAD")
-    dirty = " (working tree modified)" if git("status", "--porcelain") else ""
+    # No commit sha: committing the file would make it name the commit before.
     version = "unknown"
     init = (ROOT / "py2max" / "__init__.py").read_text()
     for line in init.splitlines():
         if line.startswith("__version__"):
             version = line.split("=", 1)[1].strip().strip("\"'")
             break
-    return f"py2max {version}, generated from {sha}{dirty}"
+    return f"py2max {version}"
 
 
 def build() -> str:
@@ -681,17 +672,7 @@ def main() -> int:
             postprocess(tmp)
             fresh = tmp.read_text()
         current = args.output.read_text() if args.output.exists() else ""
-
-        def strip(text: str) -> str:
-            # The provenance line carries the commit sha, which legitimately
-            # differs between a committed file and a fresh local build.
-            return "\n".join(
-                line
-                for line in text.splitlines()
-                if not (line.startswith("py2max ") and "generated from" in line)
-            )
-
-        if strip(fresh) != strip(current):
+        if fresh != current:
             print(f"{args.output} is stale; run: python {Path(__file__).name}")
             return 1
         print(f"{args.output} is up to date")

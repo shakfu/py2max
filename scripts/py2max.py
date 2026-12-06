@@ -1,7 +1,7 @@
 """py2max: a pure python library to generate .maxpat patcher files.
 
 GENERATED FILE -- DO NOT EDIT BY HAND.
-py2max 0.7.1, generated from c7103c3
+py2max 0.7.1
 Regenerate with: python scripts/build_single_file.py
 
 This is the single-file edition: the package's core object model, layout
