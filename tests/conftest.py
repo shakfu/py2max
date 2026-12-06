@@ -10,6 +10,11 @@ import pytest
 
 from py2max.log import LOGGER_NAME
 
+try:
+    import fcntl
+except ImportError:  # Windows: concurrent sessions are not serialized
+    fcntl = None  # type: ignore[assignment]
+
 # Persistent, git-ignored location for artifacts written by tests via relative
 # paths (e.g. ``outputs/foo.maxpat``). Anchored at the repo root so it is stable
 # regardless of the directory pytest is invoked from.
@@ -25,6 +30,8 @@ _FLAT_OUTPUT = bool(os.environ.get("PY2MAX_TEST_OUTPUT_FLAT"))
 TEST_OUTPUT_ROOT = (
     _REPO_ROOT / "build" / ("test-outputs" if _FLAT_OUTPUT else "test-output")
 )
+# Held for a whole session, outside the tree it guards.
+TEST_OUTPUT_LOCK = TEST_OUTPUT_ROOT.with_suffix(".lock")
 
 
 @pytest.fixture(autouse=True)
@@ -55,19 +62,26 @@ def _reset_test_output_root():
     survive a run for inspection. Clearing the tree at session start keeps runs
     reproducible and prevents the stale-artifact accumulation a persistent
     shared directory would otherwise cause.
+
+    A second session in the same checkout waits for the first: it would wipe
+    the tree, and the two share per-test directories.
     """
-    if TEST_OUTPUT_ROOT.exists():
-        shutil.rmtree(TEST_OUTPUT_ROOT)
-    TEST_OUTPUT_ROOT.mkdir(parents=True)
-    # In flat mode every test shares this root as its working directory, so the
-    # ``outputs`` alias is created once for the whole session.
-    outputs_link = TEST_OUTPUT_ROOT / "outputs"
-    if _FLAT_OUTPUT:
-        outputs_link.symlink_to(".")
-    yield TEST_OUTPUT_ROOT
-    # Drop the shared ``outputs`` alias so the flat tree holds only artifacts.
-    if _FLAT_OUTPUT and outputs_link.is_symlink():
-        outputs_link.unlink()
+    TEST_OUTPUT_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(TEST_OUTPUT_LOCK, "w") as lock:
+        if fcntl is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        if TEST_OUTPUT_ROOT.exists():
+            shutil.rmtree(TEST_OUTPUT_ROOT)
+        TEST_OUTPUT_ROOT.mkdir(parents=True)
+        # In flat mode every test shares this root as its working directory, so the
+        # ``outputs`` alias is created once for the whole session.
+        outputs_link = TEST_OUTPUT_ROOT / "outputs"
+        if _FLAT_OUTPUT:
+            outputs_link.symlink_to(".")
+        yield TEST_OUTPUT_ROOT
+        # Drop the shared ``outputs`` alias so the flat tree holds only artifacts.
+        if _FLAT_OUTPUT and outputs_link.is_symlink():
+            outputs_link.unlink()
 
 
 def _slugify_nodeid(nodeid: str) -> str:

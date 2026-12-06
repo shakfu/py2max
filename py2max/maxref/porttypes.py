@@ -51,6 +51,9 @@ _OUTLET_EMIT = {
     "bangbang": {0: BANG, 1: BANG},
     "uzi": {0: BANG, 1: BANG, 2: INT},
     "line": {1: BANG},  # outlet 0 may ramp a list
+    # maxref types these "signal"; their digests say bang at the destination
+    "line~": {1: BANG},
+    "curve~": {1: BANG},
     "flonum": {0: FLOAT},
     "number": {0: INT},
     "toggle": {0: INT},
@@ -336,6 +339,18 @@ def arg_port_counts(maxclass: str, text: Optional[str] = None) -> _Counts:
         ALIASES.get(maxclass, "")
     )
     return resolver(_args(text)) if resolver is not None else (None, None)
+
+
+def has_fixed_ports(maxclass: str) -> bool:
+    """Whether ``maxclass``'s port counts are the same for any box text.
+
+    False when they follow arguments (``gate 3``) or content (``js``, ``poly~``,
+    ``mc.*``), as far as this module models; an alias answers for its target.
+    """
+    names = {maxclass, ALIASES.get(maxclass, maxclass)}
+    return not any(
+        n in _ARG_RESOLVERS or n in _VARIABLE_IO or n.startswith("mc.") for n in names
+    )
 
 
 def subpatcher_counts(box: object) -> _Counts:

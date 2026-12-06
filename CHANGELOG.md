@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.1]
+
+### Added
+
+- `porttypes.has_fixed_ports(maxclass)`: whether an object's port counts are the same for any box text. Code generators that type ports per object, such as maxgen, read `_ARG_RESOLVERS` and `_VARIABLE_IO` for this before.
+
+### Fixed
+
+- `line~` and `curve~` outlet 1 emits a bang, not a signal. maxref types it `signal`, but its digest says it bangs when the ramp ends. A cord from it into a signal-only inlet that rejects bangs, such as `*~`, is now an error.
+
+- Two test sessions in one checkout no longer break each other. Each wiped `build/test-output` at start, and both used the same per-test directories, so one session deleted directories the other was writing to. A session now holds a lock on `build/test-output.lock`, and a second session waits for it. A separate directory per session would have moved the artifacts.
+
 ## [0.7.0]
 
 ### Added

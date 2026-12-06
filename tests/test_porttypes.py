@@ -48,6 +48,10 @@ def test_outlet_emit_curation():
     assert pt.outlet_emits("flonum", 0) == pt.FLOAT
     assert pt.outlet_emits("cycle~", 0) == pt.SIGNAL
     assert pt.outlet_emits("tempo", 0) == pt.INT  # a beat count
+    # ramp-end outlets maxref types "signal"
+    assert pt.outlet_emits("line~", 0) == pt.SIGNAL
+    assert pt.outlet_emits("line~", 1) == pt.BANG
+    assert pt.outlet_emits("curve~", 1) == pt.BANG
     # control outlets maxref types exactly
     assert pt.outlet_emits("onebang", 0) == pt.BANG
     assert pt.outlet_emits("snapshot~", 0) == pt.FLOAT
@@ -145,6 +149,21 @@ def test_alias_resolves_to_its_refpage(typed, name):
 
     info = get_object_info(typed)
     assert info is not None and info["name"] == name
+
+
+@pytest.mark.parametrize(
+    "maxclass,fixed",
+    [
+        ("cycle~", True),
+        ("metro", True),
+        ("gate", False),  # arguments
+        ("t", False),  # alias of trigger
+        ("js", False),  # content
+        ("mc.cycle~", False),
+    ],
+)
+def test_has_fixed_ports(maxclass, fixed):
+    assert pt.has_fixed_ports(maxclass) is fixed
 
 
 def test_alias_takes_its_targets_resolver():
