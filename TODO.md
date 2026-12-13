@@ -18,6 +18,31 @@
 
 ## Medium
 
+### Max Projects
+
+- [ ] **Create Max Projects (`.maxproj`).** A `.maxproj` is plain JSON: a fixed set of 19 keys plus `contents`, which lists files by category (`patchers`, `code`, `media`, `data`, `externals`, `other`). See the [Projects guide](https://docs.cycling74.com/userguide/projects/). The format is undocumented. The facts below come from `~/Documents/Max 9/Projects/Demo` (new Max 9 project) and `~/projects/personal/groovin/Groovin.maxproj`.
+
+  Observed:
+  - A new project is only the folder and the `.maxproj`. With `autoorganize: 1`, Max creates a category folder when the first file goes in it.
+  - Adding a patcher changes only `contents` and `modificationdate`. Empty categories are omitted; Groovin's `"media": {}` also loads.
+  - `contents` lists files that were added. It is not the dependency graph: 17 of Groovin's 29 listed patchers are not reached from `groovin.maxpat`, 11 unlisted files on disk are referenced by nothing, and global-path dependencies (`M4L.vdelay~.maxpat`) are not listed. A sync that lists every file on disk is wrong.
+  - Confirmed `kind` values: `patcher`, `javascript`, `object`. Dates use the 1904 epoch (`MAX_EPOCH_OFFSET`, `m4l.py`).
+  - Max searches project folders recursively, ahead of the global search path.
+
+  Plan, in order:
+  1. `Patcher(search_path=[...])`: resolve an abstraction by name, recursively, and read port counts from its `inlet`/`outlet` boxes. This removes the manual `numinlets`/`numoutlets` for abstractions, and is useful without projects.
+  2. `Project` writer: `Project(name, root)`, `add(patcher, toplevel=...)`, `add_file(path)` placed by extension, `save()`. Start from the Demo template; create folders when needed. Pass the project root as the search path.
+  3. `Project.from_file()`: load and merge into an existing `.maxproj`, keeping keys py2max does not manage, since Max rewrites the file on save.
+  4. Lint: listed file missing on disk; reference found in no project file and not in maxref; duplicate names under the root (recursive search makes them ambiguous). Report unlisted files as information only.
+  5. CLI: `py2max project new|info|check`.
+
+  Open questions (test in Max):
+  - `kind` values for `.wav`, `.json`, `.gendsp`, and a file in `other/`. Does Max accept an entry without `kind`?
+  - Does Max mark every added patcher `toplevel: 1`, or only the first?
+  - Does Max delete empty category folders on save?
+  - Where are Open Actions stored? What are the `devpathtype` values (0/1/2 = disabled/relative/absolute is inferred)?
+  - Does Max accept a `.maxproj` with keys missing, or must the writer emit all 19?
+
 ### Layout Managers
 
 - [ ] **`graph:ogdf-planarization` is not reproducible even when seeded.** On a 30-box graph, 8 processes with `ogdf.set_seed(7)` gave 2 distinct layouts (5/3). Sugiyama and FMMM are stable under the same seed. Likely `SubgraphPlanarizer`'s multithreaded permutation runs; fix in ogdf-py (expose a thread count) rather than here.
